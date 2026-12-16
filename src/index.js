@@ -1,4 +1,4 @@
-
+import { generateAI } from "./providers/index.js";
 const VERSION = "1.1.0";
 
 const corsHeaders = {
