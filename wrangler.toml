@@ -1,5 +1,9 @@
 
 name = "xb-chaterpt"
+main = "src/index.js"
 compatibility_date = "2026-12-16"
-pages_build_output_dir = "./public"
 
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = ["/api/*"]
