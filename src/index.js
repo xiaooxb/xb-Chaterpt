@@ -1,5 +1,7 @@
+
 import { generateAI } from "./providers/index.js";
-const VERSION = "1.1.0";
+
+const VERSION = "1.2.0";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -36,18 +38,12 @@ async function handleChat(request, env) {
     return json({ error: "Message is too long" }, 413);
   }
 
-  // Gemini activation is intentionally disabled.
-  // Enable only when API access is permitted
-  // and the provider has been configured.
+  const result = await generateAI(message, env);
 
   return json({
-    status: "demo",
     project: "XB.CHATERPT",
-    provider: "none",
-    mode: "DEMO",
-    message,
-    reply: "Backend XB.CHATERPT berhasil menerima pesan. AI provider belum diaktifkan.",
-    version: VERSION
+    version: VERSION,
+    ...result
   });
 }
 
@@ -67,11 +63,14 @@ export default {
         project: "XB.CHATERPT",
         version: VERSION,
         backend: "Cloudflare Workers",
-        ai: "not_configured"
+        ai: "provider_engine_ready"
       });
     }
 
-    if (url.pathname === "/api/ai/chat" && request.method === "POST") {
+    if (
+      url.pathname === "/api/ai/chat" &&
+      request.method === "POST"
+    ) {
       return handleChat(request, env);
     }
 
