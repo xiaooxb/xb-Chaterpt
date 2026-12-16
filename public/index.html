@@ -127,7 +127,47 @@ document.addEventListener('click',e=>{
  else if(a==='closeinfo'){S.info=null;render()}
  else if(a==='idea'){const L=IDEAS[S.tool]||[];S.inp=tpl(S.tool,+k<0?'[tulis idemu di sini]':L[+k]);S.out='';S.msg='';render()}
  else if(a==='tool'){S.inp=(document.getElementById('in')||{value:S.inp}).value;S.tool=k;S.out='';S.info=null;render()}
- else if(a==='gen'){S.inp=document.getElementById('in').value;S.out=demo(S.mod,S.tool,S.inp);S.msg='';render()}
+ else if(a==='gen'){
+  S.inp=document.getElementById('in').value;
+  S.msg='';
+  S.busy=true;
+  render();
+
+  if(S.mod==='general'){
+    fetch('/api/ai/chat',{
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({
+        message:S.inp,
+        tool:S.tool,
+        module:MODS[S.mod].n
+      })
+    })
+    .then(async res=>{
+      const data=await res.json();
+      if(!res.ok) throw new Error(data.error||'Request gagal');
+      return data;
+    })
+    .then(data=>{
+      S.out=data.reply||'Tidak ada respons dari backend.';
+      S.msg=data.mode==='DEMO'
+        ?'Backend terhubung · DEMO MODE (belum memakai AI sungguhan).'
+        :'Backend terhubung.';
+    })
+    .catch(err=>{
+      S.out='Gagal menghubungi backend: '+err.message;
+      S.msg='Koneksi backend gagal.';
+    })
+    .finally(()=>{
+      S.busy=false;
+      render();
+    });
+  }else{
+    S.out=demo(S.mod,S.tool,S.inp);
+    S.busy=false;
+    render();
+  }
+}
  else if(a==='copy'){try{navigator.clipboard.writeText(S.out||S.inp)}catch(x){}}
  else if(a==='paste'){S.inp=document.getElementById('in').value;
   if(navigator.clipboard&&navigator.clipboard.readText)navigator.clipboard.readText().then(x=>{S.inp+=x;S.msg='';render()},()=>{S.msg='Izin clipboard ditolak. Tempel manual (tahan lama di kolom teks).';render()});
