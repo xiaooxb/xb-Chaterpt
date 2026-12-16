@@ -131,8 +131,11 @@ async function callOpenRouter({ message, model, temperature, apiKey }) {
   return reply;
 }
 
-async function callDemo({ message }) {
-  return `[Demo mode] Pesan diterima: "${message}". Tambahkan API key provider di Cloudflare Secrets untuk respons AI langsung.`;
+async function callDemo({ message, providerErrors }) {
+  const detail = providerErrors.length
+    ? ` Detail provider: ${providerErrors.join(" | ")}`
+    : " Detail provider: tidak ada API key yang terbaca di env.";
+  return `[Demo mode] Pesan diterima: "${message}".${detail}`;
 }
 
 const PROVIDERS = {
@@ -158,15 +161,28 @@ async function generateAI(message, env, requestedProvider) {
     ...activeNames.filter((name) => name !== preferred)
   ];
 
-  let lastError = null;
+  const providerErrors = [];
 
   for (const name of queue) {
     const cfg = AI_CONFIG.providers[name];
     const handler = PROVIDERS[name];
     if (!cfg || !handler) continue;
 
+    if (name === "demo") {
+      const reply = await callDemo({ message, providerErrors });
+      return {
+        provider: "demo",
+        model: "demo",
+        reply,
+        debug: providerErrors
+      };
+    }
+
     const apiKey = cfg.envKey ? env?.[cfg.envKey] : null;
-    if (cfg.envKey && !apiKey) continue;
+    if (cfg.envKey && !apiKey) {
+      providerErrors.push(`${name}: ${cfg.envKey} tidak terbaca di env`);
+      continue;
+    }
 
     try {
       const reply = await handler({
@@ -178,15 +194,15 @@ async function generateAI(message, env, requestedProvider) {
 
       return {
         provider: name,
-        model: cfg.model || "demo",
+        model: cfg.model,
         reply
       };
     } catch (err) {
-      lastError = err;
+      providerErrors.push(`${name}: ${err?.message || "gagal"}`);
     }
   }
 
-  throw lastError || new Error("No available AI provider configured");
+  throw new Error(providerErrors.join(" | ") || "No available AI provider configured");
 }
 
 async function handleChat(request, env) {
