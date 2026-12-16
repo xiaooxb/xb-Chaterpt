@@ -1,1 +1,15 @@
 
+{
+  "name": "xb-chaterpt",
+  "version": "1.0.0",
+  "private": true,
+  "description": "AI Multi-Purpose Command Center",
+  "scripts": {
+    "dev": "wrangler pages dev public",
+    "deploy": "wrangler pages deploy public"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  }
+}
+
