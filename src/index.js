@@ -8,7 +8,7 @@ const AI_CONFIG = {
     gemini: {
       enabled: true,
       priority: 1,
-      model: "gemini-3.8-flash",
+      model: "gemini-2.5-flash",
       envKey: "GEMINI_API_KEY"
     },
     groq: {
@@ -71,9 +71,7 @@ async function callGemini({ message, model, temperature, apiKey }) {
 
   const data = await res.json();
   const reply = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-  if (!reply) {
-    throw new Error("Gemini returned empty response");
-  }
+  if (!reply) throw new Error("Gemini returned empty response");
   return reply;
 }
 
@@ -98,9 +96,7 @@ async function callGroq({ message, model, temperature, apiKey }) {
 
   const data = await res.json();
   const reply = data?.choices?.[0]?.message?.content;
-  if (!reply) {
-    throw new Error("Groq returned empty response");
-  }
+  if (!reply) throw new Error("Groq returned empty response");
   return reply;
 }
 
@@ -125,16 +121,14 @@ async function callOpenRouter({ message, model, temperature, apiKey }) {
 
   const data = await res.json();
   const reply = data?.choices?.[0]?.message?.content;
-  if (!reply) {
-    throw new Error("OpenRouter returned empty response");
-  }
+  if (!reply) throw new Error("OpenRouter returned empty response");
   return reply;
 }
 
 async function callDemo({ message, providerErrors }) {
   const detail = providerErrors.length
-    ? ` Detail provider: ${providerErrors.join(" | ")}`
-    : " Detail provider: tidak ada API key yang terbaca di env.";
+    ? ` (${providerErrors.join(" | ")})`
+    : " (API key belum terbaca di env)";
   return `[Demo mode] Pesan diterima: "${message}".${detail}`;
 }
 
@@ -170,17 +164,12 @@ async function generateAI(message, env, requestedProvider) {
 
     if (name === "demo") {
       const reply = await callDemo({ message, providerErrors });
-      return {
-        provider: "demo",
-        model: "demo",
-        reply,
-        debug: providerErrors
-      };
+      return { provider: "demo", model: "demo", reply };
     }
 
     const apiKey = cfg.envKey ? env?.[cfg.envKey] : null;
     if (cfg.envKey && !apiKey) {
-      providerErrors.push(`${name}: ${cfg.envKey} tidak terbaca di env`);
+      providerErrors.push(`${name}: ${cfg.envKey} kosong`);
       continue;
     }
 
@@ -191,12 +180,7 @@ async function generateAI(message, env, requestedProvider) {
         temperature: AI_CONFIG.settings.temperature,
         apiKey
       });
-
-      return {
-        provider: name,
-        model: cfg.model,
-        reply
-      };
+      return { provider: name, model: cfg.model, reply };
     } catch (err) {
       providerErrors.push(`${name}: ${err?.message || "gagal"}`);
     }
@@ -205,40 +189,42 @@ async function generateAI(message, env, requestedProvider) {
   throw new Error(providerErrors.join(" | ") || "No available AI provider configured");
 }
 
-async function handleChat(request, env) {
+async function handleAIRequest(request, env, pathname) {
   let body;
-
   try {
     body = await request.json();
   } catch {
     return json({ error: "Invalid JSON body" }, 400);
   }
 
-  const message = body?.message?.trim();
+  const rawInput = (body?.message ?? body?.input ?? body?.prompt ?? "").trim();
   const provider = body?.provider?.trim();
+  const moduleName = body?.module || pathname.replace("/api/ai/", "") || "chat";
+  const toolName = body?.tool ? ` (${body.tool})` : "";
 
-  if (!message) {
-    return json({ error: "Message is required" }, 400);
+  if (!rawInput) {
+    return json({ error: "Message/input is required" }, 400);
   }
 
-  if (message.length > AI_CONFIG.settings.maxMessageLength) {
-    return json({ error: "Message is too long" }, 413);
+  if (rawInput.length > AI_CONFIG.settings.maxMessageLength) {
+    return json({ error: "Input is too long" }, 413);
   }
+
+  const prompt =
+    moduleName === "chat"
+      ? rawInput
+      : `Kamu adalah asisten AI untuk modul ${moduleName}${toolName}. Bantu permintaan berikut secara jelas dan terstruktur:\n\n${rawInput}`;
 
   try {
-    const result = await generateAI(message, env, provider);
+    const result = await generateAI(prompt, env, provider);
     return json({
       project: AI_CONFIG.project,
       version: VERSION,
+      module: moduleName,
       ...result
     });
   } catch (err) {
-    return json(
-      {
-        error: err?.message || "Failed to generate AI response"
-      },
-      500
-    );
+    return json({ error: err?.message || "Failed to generate AI response" }, 500);
   }
 }
 
@@ -247,9 +233,7 @@ export default {
     const url = new URL(request.url);
 
     if (request.method === "OPTIONS") {
-      return new Response(null, {
-        headers: corsHeaders
-      });
+      return new Response(null, { headers: corsHeaders });
     }
 
     if (url.pathname === "/api/health" && request.method === "GET") {
@@ -262,8 +246,8 @@ export default {
       });
     }
 
-    if (url.pathname === "/api/ai/chat" && request.method === "POST") {
-      return handleChat(request, env);
+    if (url.pathname.startsWith("/api/ai/") && request.method === "POST") {
+      return handleAIRequest(request, env, url.pathname);
     }
 
     if (url.pathname.startsWith("/api/")) {
