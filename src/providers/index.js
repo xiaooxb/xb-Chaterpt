@@ -24,6 +24,7 @@ export async function generate(prompt, env, requested) {
     : active;
 
   const failed = [];
+  const errors = [];
   for (const name of queue) {
     const cfg = PROVIDERS[name];
     const model = env?.[cfg.modelEnv] || cfg.defaultModel;
@@ -38,11 +39,18 @@ export async function generate(prompt, env, requested) {
       // Detail error hanya di log server, tidak dikirim ke pengguna.
       console.error(`[provider:${name}]`, err?.message || err);
       failed.push(name);
+      // Hanya label aman (kode HTTP / timeout), bukan isi error dari provider.
+      const msg = String(err?.message || "");
+      const label = /^HTTP \d{3}$/.test(msg) ? msg
+        : err?.name === "AbortError" ? "timeout"
+        : msg === "empty response" ? "respons kosong"
+        : "error jaringan";
+      errors.push(`${name}: ${label}`);
     } finally {
       clearTimeout(timer);
     }
   }
 
   const reason = queue.length ? "providers_failed" : "not_configured";
-  return { mode: "demo", provider: "demo", model: "demo", reason, failed, reply: demoReply(prompt, reason) };
+  return { mode: "demo", provider: "demo", model: "demo", reason, failed, errors, reply: demoReply(prompt, reason) };
 }

@@ -51,7 +51,7 @@ document.addEventListener('click', (e) => {
         S.out = data.reply || '';
         if (data.mode === 'demo') {
           S.status.state = 'demo';
-          note('Mode demo: ini BUKAN jawaban AI. ' + (data.reason === 'providers_failed' ? 'Provider AI gagal merespons.' : 'API key belum dikonfigurasi.'));
+          note('Mode demo: ini BUKAN jawaban AI. ' + (data.reason === 'providers_failed' ? 'Provider AI gagal merespons' + (data.errors && data.errors.length ? ' (' + data.errors.join(', ') + ')' : '') + '.' : 'API key belum dikonfigurasi.'));
         } else {
           S.status.state = 'live';
           note(`Provider: ${data.provider} · ${data.model}`, true);

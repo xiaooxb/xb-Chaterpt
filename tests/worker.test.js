@@ -57,6 +57,7 @@ test('provider gagal: fallback demo, detail upstream tidak bocor', async () => {
   assert.equal(data.mode, 'demo');
   assert.equal(data.reason, 'providers_failed');
   assert.deepEqual(data.failed, ['gemini']);
+  assert.deepEqual(data.errors, ['gemini: HTTP 500']);
   assert.ok(!text.includes('UPSTREAM-SECRET-DETAIL'));
 });
 
