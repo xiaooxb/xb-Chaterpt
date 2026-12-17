@@ -1,4 +1,5 @@
-import { VERSION, PROJECT, SETTINGS, MODULES } from "./config.js";
+import { VERSION, PROJECT, SETTINGS, MODULES, RATIOS } from "./config.js";
+import { buildSvgPrompt, sanitizeSvg } from "./svg.js";
 import { json, cleanLabel } from "./utils.js";
 import { isOriginAllowed, corsHeaders, rateLimit } from "./middleware/security.js";
 import { generate, configuredProviders, isKnownProvider } from "./providers/index.js";
@@ -9,7 +10,7 @@ function buildPrompt(message, moduleName, tool) {
   return `Kamu adalah asisten AI untuk modul ${moduleName}${toolPart}. Bantu permintaan berikut secara jelas dan terstruktur:\n\n${message}`;
 }
 
-async function handleAI(request, env, cors) {
+async function handleAI(request, env, cors, kind) {
   if (!isOriginAllowed(request, env)) return json({ error: "Origin tidak diizinkan." }, 403);
 
   const ip = request.headers.get("CF-Connecting-IP") || "unknown";
@@ -40,6 +41,17 @@ async function handleAI(request, env, cors) {
   }
 
   const tool = cleanLabel(body?.tool);
+
+  if (kind === "design") {
+    const ratio = body?.ratio === undefined ? "portrait" : body.ratio;
+    if (typeof ratio !== "string" || !Object.prototype.hasOwnProperty.call(RATIOS, ratio)) return json({ error: "Rasio tidak dikenal." }, 400, cors);
+    const design = await generate(buildSvgPrompt(message, tool, ratio), env, requested, message);
+    const base = { project: PROJECT, version: VERSION, module: moduleName, ratio, ...design };
+    if (design.mode !== "live") return json({ ...base, svg: null }, 200, cors);
+    const svg = sanitizeSvg(design.reply, ratio);
+    return json({ ...base, reply: svg ? "Desain berhasil dibuat." : "AI tidak menghasilkan SVG yang valid.", svg }, 200, cors);
+  }
+
   const result = await generate(buildPrompt(message, moduleName, tool), env, requested, message);
   return json({ project: PROJECT, version: VERSION, module: moduleName, ...result }, 200, cors);
 }
@@ -64,8 +76,9 @@ export default {
       }, 200, cors);
     }
 
-    if (/^\/api\/ai\/(chat|code|design)$/.test(url.pathname) && request.method === "POST") {
-      return handleAI(request, env, cors);
+    const aiRoute = url.pathname.match(/^\/api\/ai\/(chat|code|design)$/);
+    if (aiRoute && request.method === "POST") {
+      return handleAI(request, env, cors, aiRoute[1]);
     }
 
     if (url.pathname.startsWith("/api/")) return json({ error: "Endpoint tidak ditemukan." }, 404, cors);

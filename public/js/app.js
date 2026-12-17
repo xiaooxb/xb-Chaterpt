@@ -1,13 +1,19 @@
 import { S, GAP, ss } from './state.js';
-import { IDEAS, tpl } from './config.js';
+import { IDEAS, tpl, RATIO_DIMS } from './config.js';
 import { render } from './render.js';
-import { health, generate } from './api.js';
+import { health, generate, generateDesign } from './api.js';
+import { downloadSvg, downloadPng } from './download.js';
 
 const readInput = () => (document.getElementById('in') || { value: S.inp }).value;
 
 function go(p, x) { S.hist.push(S.page); S.page = p; Object.assign(S, x || {}); S.msg = ''; S.ok = false; render(); }
 function back() { S.page = S.hist.pop() || (S.unlocked ? 'dashboard' : 'welcome'); S.msg = ''; S.ok = false; render(); }
 function note(msg, ok = false) { S.msg = msg; S.ok = ok; }
+
+function demoNote(data) {
+  S.status.state = 'demo';
+  note('Mode demo: ini BUKAN jawaban AI. ' + (data.reason === 'providers_failed' ? 'Provider AI gagal merespons' + (data.errors && data.errors.length ? ' (' + data.errors.join(', ') + ')' : '') + '.' : 'API key belum dikonfigurasi.'));
+}
 
 function copyText(text, onDone) {
   try { navigator.clipboard.writeText(text).then(onDone, onDone); } catch (x) { onDone(); }
@@ -36,7 +42,7 @@ document.addEventListener('click', (e) => {
   else if (a === 'home') go('dashboard');
   else if (a === 'settings') go('settings');
   else if (a === 'lock') { S.unlocked = false; S.hist = []; S.page = 'welcome'; render(); }
-  else if (a === 'mod') go('module', { mod: k, tool: null, inp: '', out: '', info: null });
+  else if (a === 'mod') go('module', { mod: k, tool: null, inp: '', out: '', info: null, svg: null });
   else if (a === 'info') { S.inp = readInput(); S.info = k; render(); }
   else if (a === 'closeinfo') { S.info = null; render(); }
   else if (a === 'idea') { const L = IDEAS[S.tool] || []; S.inp = tpl(S.tool, +k < 0 ? '[tulis idemu di sini]' : L[+k]); S.out = ''; note(''); render(); }
@@ -44,14 +50,13 @@ document.addEventListener('click', (e) => {
   else if (a === 'gen') {
     S.inp = readInput();
     if (!S.inp.trim()) { note('Tulis permintaan dulu.'); render(); return; }
-    note(''); S.busy = true; render();
+    note(''); S.busy = 'txt'; render();
     // Backend yang menyusun prompt modul/alat; frontend hanya mengirim input mentah.
     generate({ message: S.inp, module: S.mod, tool: S.tool })
       .then((data) => {
         S.out = data.reply || '';
         if (data.mode === 'demo') {
-          S.status.state = 'demo';
-          note('Mode demo: ini BUKAN jawaban AI. ' + (data.reason === 'providers_failed' ? 'Provider AI gagal merespons' + (data.errors && data.errors.length ? ' (' + data.errors.join(', ') + ')' : '') + '.' : 'API key belum dikonfigurasi.'));
+          demoNote(data);
         } else {
           S.status.state = 'live';
           note(`Provider: ${data.provider} · ${data.model}`, true);
@@ -60,13 +65,40 @@ document.addEventListener('click', (e) => {
       .catch((err) => { S.out = ''; note(err.name === 'AbortError' ? 'Permintaan timeout.' : (err.message || 'Koneksi backend gagal.')); })
       .finally(() => { S.busy = false; render(); });
   }
+  else if (a === 'ratio') { S.inp = readInput(); S.ratio = k; render(); }
+  else if (a === 'genimg') {
+    S.inp = readInput();
+    if (!S.inp.trim()) { note('Tulis deskripsi desain dulu.'); render(); return; }
+    note(''); S.busy = 'img'; render();
+    generateDesign({ message: S.inp, tool: S.tool, ratio: S.ratio })
+      .then((data) => {
+        S.out = '';
+        if (data.svg) {
+          S.svg = data.svg; S.svgRatio = data.ratio || S.ratio; S.status.state = 'live';
+          note(`Provider: ${data.provider} · ${data.model}`, true);
+        } else if (data.mode === 'demo') {
+          S.svg = null; demoNote(data);
+        } else {
+          S.svg = null; note('AI tidak menghasilkan gambar yang valid. Coba lagi atau ubah deskripsinya.');
+        }
+      })
+      .catch((err) => { note(err.name === 'AbortError' ? 'Permintaan timeout.' : (err.message || 'Koneksi backend gagal.')); })
+      .finally(() => { S.busy = false; render(); });
+  }
+  else if (a === 'dlsvg') { if (S.svg) downloadSvg(S.svg, `${(S.tool || 'desain').toLowerCase().replace(/\s+/g, '-')}.svg`); }
+  else if (a === 'dlpng') {
+    if (S.svg) {
+      const [w, h] = RATIO_DIMS[S.svgRatio] || RATIO_DIMS.portrait;
+      downloadPng(S.svg, w, h, `${(S.tool || 'desain').toLowerCase().replace(/\s+/g, '-')}.png`).catch((err) => { note(err.message || 'PNG gagal dibuat.'); render(); });
+    }
+  }
   else if (a === 'copy') copyText(S.out || S.inp, () => {});
   else if (a === 'paste') {
     S.inp = readInput();
     if (navigator.clipboard && navigator.clipboard.readText) navigator.clipboard.readText().then((x) => { S.inp += x; note(''); render(); }, () => { note('Izin clipboard ditolak. Tempel manual (tahan lama di kolom teks).'); render(); });
     else { note('Peramban tidak mendukung Paste otomatis. Tempel manual.'); render(); }
   }
-  else if (a === 'clear') { S.inp = ''; S.out = ''; note(''); render(); }
+  else if (a === 'clear') { S.inp = ''; S.out = ''; S.svg = null; note(''); render(); }
   else if (a === 'theme') { S.theme = k; ss('xb.theme', k); render(); }
   else if (a === 'bg') { S.bg = k; ss('xb.bg', k); render(); }
   else if (a === 'shape') { S.shape = k; ss('xb.shape', k); render(); }
@@ -78,6 +110,12 @@ document.addEventListener('change', (e) => {
   if (d.c !== undefined) { const i = +d.c; S.chk[i] = true; if (i < 2) S.at[i + 1] = Date.now() + GAP; render(); }
   else if (d.bg !== undefined) { S.bg = e.target.value; ss('xb.bg', S.bg); render(); }
 });
+
+// Jika SVG dari AI tidak bisa dimuat sebagai gambar, beri tahu pengguna.
+document.addEventListener('error', (e) => {
+  const t = e.target;
+  if (t && t.classList && t.classList.contains('poster')) { S.svg = null; note('Gambar tidak bisa ditampilkan (SVG dari AI rusak). Coba buat ulang.'); render(); }
+}, true);
 
 document.addEventListener('input', (e) => { if (e.target.id === 'in') S.inp = e.target.value; });
 

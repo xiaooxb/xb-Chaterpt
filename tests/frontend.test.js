@@ -8,6 +8,7 @@ globalThis.sessionStorage = store();
 globalThis.setInterval = () => 0;
 const handlers = {};
 const fetchCalls = [];
+const designBodies = [];
 let inputValue = '';
 let codeValue = '';
 const appEl = { innerHTML: '' };
@@ -20,6 +21,11 @@ globalThis.document = {
 globalThis.fetch = async (url, opts) => {
   fetchCalls.push(String(url));
   if (String(url) === '/api/health') return new Response(JSON.stringify({ status: 'online', ai: { mode: 'demo', providers: [] } }), { status: 200 });
+  if (String(url) === '/api/ai/design') {
+    designBodies.push(JSON.parse(opts.body));
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 1080"><rect width="1080" height="1080" fill="#f90"/><text x="540" y="540">Es "Jeruk" <\'x\'></text></svg>';
+    return new Response(JSON.stringify({ mode: 'live', provider: 'gemini', model: 'm', ratio: designBodies.at(-1).ratio, reply: 'Desain berhasil dibuat.', svg }), { status: 200 });
+  }
   return new Response(JSON.stringify({ mode: 'demo', reason: 'not_configured', provider: 'demo', model: 'demo', reply: '[MODE DEMO] <b>x</b>' }), { status: 200 });
 };
 
@@ -97,3 +103,42 @@ test('tema & bentuk tombol tersimpan lokal; lock kembali ke welcome', () => {
   assert.equal(S.theme, 'Red'); assert.equal(localStorage.getItem('xb.theme'), '"Red"');
   tap('lock'); assert.equal(S.page, 'welcome'); assert.equal(S.unlocked, false);
 });
+
+test('tombol Buat Gambar & pilihan ukuran hanya di Creative Studio', () => {
+  S.unlocked = true; S.page = 'dashboard'; S.hist = [];
+  tap('mod', 'general');
+  assert.doesNotMatch(appEl.innerHTML, /data-a="genimg"/);
+  tap('home'); tap('mod', 'creative');
+  assert.match(appEl.innerHTML, /data-a="genimg"/);
+  assert.equal((appEl.innerHTML.match(/data-a="ratio"/g) || []).length, 3);
+});
+
+test('Buat Gambar: input kosong tidak memanggil backend', async () => {
+  const before = designBodies.length;
+  inputValue = ' '; tap('genimg'); await tick();
+  assert.equal(designBodies.length, before);
+  assert.match(appEl.innerHTML, /Tulis deskripsi desain dulu/);
+});
+
+test('Buat Gambar: kirim ratio terpilih, tampilkan <img> data URI aman + tombol unduh', async () => {
+  tap('ratio', 'square');
+  inputValue = 'Poster es jeruk segar pak Aldis';
+  tap('genimg'); await tick();
+  assert.equal(designBodies.at(-1).ratio, 'square');
+  assert.equal(designBodies.at(-1).message, 'Poster es jeruk segar pak Aldis');
+  assert.match(appEl.innerHTML, /<img class="poster"[^>]*src="data:image\/svg\+xml;charset=utf-8,%3Csvg/);
+  assert.doesNotMatch(appEl.innerHTML, /src="[^"]*"[^>]*"[^>]*<svg/);   // svg mentah tidak bocor ke HTML
+  assert.match(appEl.innerHTML, /data-a="dlsvg"/);
+  assert.match(appEl.innerHTML, /data-a="dlpng"/);
+  assert.match(appEl.innerHTML, /aspect-ratio:2160\/2160/);
+});
+
+test('pindah modul membersihkan pratinjau; SVG rusak memunculkan pesan', async () => {
+  tap('home'); tap('mod', 'creative');
+  assert.equal(S.svg, null);
+  S.svg = '<svg/>'; S.svgRatio = 'portrait'; render_();
+  handlers.error({ target: { classList: { contains: (c) => c === 'poster' } } });
+  assert.equal(S.svg, null);
+  assert.match(appEl.innerHTML, /SVG dari AI rusak/);
+});
+function render_() { tap('settings'); tap('back'); }

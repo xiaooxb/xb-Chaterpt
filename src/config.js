@@ -18,3 +18,11 @@ export const PROVIDERS = {
 };
 
 export const MODULES = ["general", "code", "roblox", "creative"];
+
+// Ukuran kanvas desain (SVG). Dipakai backend; frontend punya salinan untuk ekspor PNG.
+export const RATIOS = {
+  portrait: { w: 900, h: 1200 },
+  square: { w: 1080, h: 1080 },
+  landscape: { w: 1280, h: 720 }
+};
+export const MAX_SVG_CHARS = 250000;

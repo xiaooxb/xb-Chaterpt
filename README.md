@@ -60,6 +60,7 @@ Jangan pakai `wrangler pages deploy`. Proyek ini memakai mode Worker (`wrangler.
 ## API
 
 - `GET /api/health` → `{status, version, ai:{mode:"live"|"demo", providers:[]}}`
+- `POST /api/ai/design` → body `{message, module:"creative", tool?, ratio?}`; `ratio` ∈ `portrait|square|landscape`. Respons memuat `svg` (SVG yang sudah dibersihkan, atau `null`). Dipakai tombol **Buat Gambar (SVG)** di Creative Studio.
 - `POST /api/ai/chat` (juga `/code`, `/design`) → body `{message, module, tool?, provider?}`; `module` ∈ `general|code|roblox|creative`. Respons memuat `mode` (`live`/`demo`), `provider`, `model`, `reply`.
 
 ## Keamanan
@@ -73,6 +74,7 @@ Jangan pakai `wrangler pages deploy`. Proyek ini memakai mode Worker (`wrangler.
 ## Batasan saat ini
 
 - Percakapan satu giliran (riwayat chat belum dikirim ke provider).
+- Gambar di Creative Studio berupa SVG buatan AI (vektor/ilustrasi), bukan foto. Pembuat gambar sungguhan belum ada.
 - Belum ada editor kode, kontrol desain lengkap, dan penyimpanan proyek.
 
 © XiaoXB · All rights reserved

@@ -8,15 +8,15 @@ export async function health() {
   }
 }
 
-export async function generate({ message, module, tool }) {
+async function post(path, payload) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 100000);
   try {
-    const res = await fetch('/api/ai/chat', {
+    const res = await fetch(path, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       signal: controller.signal,
-      body: JSON.stringify({ message, module, tool })
+      body: JSON.stringify(payload)
     });
     let data = {};
     try { data = await res.json(); } catch (e) {}
@@ -26,3 +26,6 @@ export async function generate({ message, module, tool }) {
     clearTimeout(timer);
   }
 }
+
+export const generate = ({ message, module, tool }) => post('/api/ai/chat', { message, module, tool });
+export const generateDesign = ({ message, tool, ratio }) => post('/api/ai/design', { message, module: 'creative', tool, ratio });

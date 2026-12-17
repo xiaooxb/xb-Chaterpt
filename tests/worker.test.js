@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import worker from '../src/index.js';
+import { sanitizeSvg, buildSvgPrompt } from '../src/svg.js';
 
 const assets = { fetch: async () => new Response('static', { status: 200 }) };
 let ipN = 0;
@@ -132,4 +133,74 @@ test('balasan demo menampilkan pesan asli, bukan prompt internal', async () => {
   const data = await res.json();
   assert.match(data.reply, /pesan asli saya/);
   assert.doesNotMatch(data.reply, /asisten AI untuk modul/);
+});
+
+// ---------- Creative Studio: gambar SVG ----------
+const designReq = (body, ip = nextIp()) => new Request('https://app.test/api/ai/design', {
+  method: 'POST', headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': ip }, body: JSON.stringify(body)
+});
+const geminiSays = (text) => async () => new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text }] } }] }), { status: 200 });
+const envLive = { ASSETS: assets, GEMINI_API_KEY: 'k' };
+
+const DIRTY = '```svg\n<svg width="10" height="10" onload="alert(1)"><script>alert(1)</script>' +
+  '<rect width="5" height="5" fill="url(http://evil.test/x)" onclick="x()"/>' +
+  '<image href="https://evil.test/a.png"/><a xlink:href="javascript:alert(1)"><text x="1" y="2">Es & Jeruk</text></a>' +
+  '<foreignObject><div>x</div></foreignObject><circle r="1" fill="url(#g)"/></svg>\n```';
+
+test('sanitizeSvg: buang skrip/handler/gambar/URL luar, perbaiki &, paksa viewBox', () => {
+  const svg = sanitizeSvg(DIRTY, 'portrait');
+  assert.ok(svg.startsWith('<svg xmlns="http://www.w3.org/2000/svg"'));
+  assert.match(svg, /viewBox="0 0 900 1200"/);
+  for (const bad of ['<script', 'onload', 'onclick', 'evil.test', '<image', 'foreignObject', 'javascript:', 'alert']) {
+    assert.ok(!svg.includes(bad), `tidak boleh ada: ${bad}`);
+  }
+  assert.match(svg, /Es &amp; Jeruk/);
+  assert.match(svg, /url\(#g\)/);       // referensi lokal tetap
+  assert.match(svg, /<text x="1" y="2">/);
+});
+
+test('sanitizeSvg: tanpa <svg>, tag tidak seimbang, atau terlalu besar → null', () => {
+  assert.equal(sanitizeSvg('maaf, saya tidak bisa', 'portrait'), null);
+  assert.equal(sanitizeSvg('<svg><g><rect></g></svg>', 'portrait'), null);
+  assert.equal(sanitizeSvg(`<svg>${'<rect/>'.repeat(40000)}</svg>`, 'portrait'), null);
+  assert.equal(sanitizeSvg(undefined, 'portrait'), null);
+});
+
+test('buildSvgPrompt memuat ukuran kanvas sesuai rasio', () => {
+  assert.match(buildSvgPrompt('x', 'Poster', 'landscape'), /viewBox="0 0 1280 720"/);
+  assert.match(buildSvgPrompt('x', 'Poster', 'square'), /1080x1080/);
+});
+
+test('design: sukses → svg bersih, bukan balasan mentah', async () => {
+  globalThis.fetch = geminiSays(DIRTY);
+  const data = await (await worker.fetch(designReq({ message: 'poster es jeruk', module: 'creative', tool: 'Poster', ratio: 'square' }), envLive)).json();
+  assert.equal(data.mode, 'live');
+  assert.equal(data.ratio, 'square');
+  assert.match(data.svg, /viewBox="0 0 1080 1080"/);
+  assert.equal(data.reply, 'Desain berhasil dibuat.');
+  assert.ok(!data.svg.includes('<script'));
+});
+
+test('design: prompt ke model memuat permintaan & ukuran', async () => {
+  let sent;
+  globalThis.fetch = async (url, opts) => { sent = JSON.parse(opts.body).contents[0].parts[0].text; return geminiSays('<svg></svg>')(); };
+  await worker.fetch(designReq({ message: 'Es Jeruk Segar Pak Aldis', ratio: 'landscape' }), envLive);
+  assert.match(sent, /Es Jeruk Segar Pak Aldis/);
+  assert.match(sent, /viewBox="0 0 1280 720"/);
+});
+
+test('design: model tidak menghasilkan SVG → svg null dengan pesan jelas', async () => {
+  globalThis.fetch = geminiSays('Berikut ide poster: warna oranye...');
+  const data = await (await worker.fetch(designReq({ message: 'poster' }), envLive)).json();
+  assert.equal(data.mode, 'live');
+  assert.equal(data.svg, null);
+  assert.match(data.reply, /tidak menghasilkan SVG yang valid/);
+});
+
+test('design: tanpa API key → demo, tanpa svg; rasio tak dikenal → 400', async () => {
+  const demo = await (await worker.fetch(designReq({ message: 'poster' }), { ASSETS: assets })).json();
+  assert.equal(demo.mode, 'demo');
+  assert.equal(demo.svg, null);
+  assert.equal((await worker.fetch(designReq({ message: 'poster', ratio: 'giant' }), envLive)).status, 400);
+  assert.equal((await worker.fetch(designReq({ message: 'poster', ratio: '__proto__' }), envLive)).status, 400);
 });

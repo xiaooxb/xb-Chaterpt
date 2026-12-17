@@ -41,3 +41,6 @@ footer{text-align:center;padding:14px;color:var(--mu);font-size:12px;border-top:
 .dot.live{background:#22c55e}.dot.off{background:#f87171}.mono{font-family:ui-monospace,Menlo,monospace}
 .codeline{display:flex;align-items:center;gap:10px;justify-content:space-between;padding:8px 0;border-bottom:1px dashed var(--bd)}.codeline b{font-size:22px;letter-spacing:4px;color:var(--ac)}
 .ok{color:#4ade80;font-size:13px}
+
+.preview{margin-top:12px}
+.poster{display:block;width:100%;max-width:520px;height:auto;margin:0 auto;border:1px solid var(--bd);border-radius:var(--r);background:#fff}
