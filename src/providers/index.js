@@ -20,9 +20,9 @@ export function isKnownProvider(name) {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // Satu percobaan ke satu provider, dengan timeout sendiri.
-async function attempt(name, cfg, model, prompt, env) {
+async function attempt(name, cfg, model, prompt, env, timeoutMs) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), SETTINGS.timeoutMs);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     return await HANDLERS[name]({
       prompt, model, temperature: SETTINGS.temperature, apiKey: env[cfg.envKey], signal: controller.signal
@@ -33,7 +33,10 @@ async function attempt(name, cfg, model, prompt, env) {
 }
 
 // `echo` = teks yang ditampilkan di balasan demo (pesan asli pengguna, bukan prompt internal).
-export async function generate(prompt, env, requested, echo = prompt) {
+// opts.timeoutMs: batas waktu per percobaan; opts.retry503: coba ulang sekali bila HTTP 503 (default true).
+export async function generate(prompt, env, requested, echo = prompt, opts = {}) {
+  const timeoutMs = opts.timeoutMs ?? SETTINGS.timeoutMs;
+  const retry503 = opts.retry503 ?? true;
   const active = configuredProviders(env);
   const queue = requested && active.includes(requested)
     ? [requested, ...active.filter((n) => n !== requested)]
@@ -47,12 +50,12 @@ export async function generate(prompt, env, requested, echo = prompt) {
     try {
       let reply;
       try {
-        reply = await attempt(name, cfg, model, prompt, env);
+        reply = await attempt(name, cfg, model, prompt, env, timeoutMs);
       } catch (err) {
         // 503 = server provider sedang sibuk (biasanya sementara): coba sekali lagi.
-        if (err?.message !== "HTTP 503") throw err;
+        if (!retry503 || err?.message !== "HTTP 503") throw err;
         await sleep(SETTINGS.retryDelayMs);
-        reply = await attempt(name, cfg, model, prompt, env);
+        reply = await attempt(name, cfg, model, prompt, env, timeoutMs);
       }
       return { mode: "live", provider: name, model, reply };
     } catch (err) {

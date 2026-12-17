@@ -1,3 +1,5 @@
+const EXT = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
+
 function saveBlob(blob, name) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -9,25 +11,12 @@ function saveBlob(blob, name) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export function downloadSvg(svg, name = 'desain.svg') {
-  saveBlob(new Blob([svg], { type: 'image/svg+xml' }), name);
-}
-
-export function downloadPng(svg, width, height, name = 'desain.png') {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    img.onload = () => {
-      const canvas = document.createElement('canvas');
-      canvas.width = width;
-      canvas.height = height;
-      canvas.getContext('2d').drawImage(img, 0, 0, width, height);
-      canvas.toBlob((blob) => {
-        if (!blob) return reject(new Error('PNG gagal dibuat.'));
-        saveBlob(blob, name);
-        resolve();
-      }, 'image/png');
-    };
-    img.onerror = () => reject(new Error('Gambar gagal dimuat.'));
-    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
-  });
+// dataUrl berbentuk data:image/jpeg;base64,... (dari backend).
+export function downloadImage(dataUrl, baseName = 'gambar') {
+  const m = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(dataUrl || '');
+  if (!m) throw new Error('Format gambar tidak dikenali.');
+  const bin = atob(m[2]);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  saveBlob(new Blob([bytes], { type: m[1] }), `${baseName}.${EXT[m[1]]}`);
 }

@@ -19,10 +19,18 @@ export const PROVIDERS = {
 
 export const MODULES = ["general", "code", "roblox", "creative"];
 
-// Ukuran kanvas desain (SVG). Dipakai backend; frontend punya salinan untuk ekspor PNG.
-export const RATIOS = {
-  portrait: { w: 900, h: 1200 },
-  square: { w: 1080, h: 1080 },
-  landscape: { w: 1280, h: 720 }
+// Pembuat gambar: Cloudflare Workers AI (binding `AI`, tanpa API key).
+export const IMAGE = {
+  model: "@cf/black-forest-labs/flux-1-schnell",
+  modelLabel: "flux-1-schnell",
+  steps: 4,
+  timeoutMs: 40000,
+  promptMaxChars: 2000,
+  enhancerTimeoutMs: 12000,
+  maxBase64Chars: 8_000_000,
+  rateLimit: { max: 6, windowMs: 60000 }
 };
-export const MAX_SVG_CHARS = 250000;
+
+export const ADMIN = {
+  rateLimit: { max: 5, windowMs: 60000 }
+};

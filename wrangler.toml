@@ -2,9 +2,15 @@ name = "xb-chaterpt"
 main = "src/index.js"
 compatibility_date = "2026-12-16"
 keep_vars = true
+
 [assets]
 directory = "./public"
 binding = "ASSETS"
 run_worker_first = ["/api/*"]
+
+[ai]
+binding = "AI"
+
 [vars]
 GEMINI_MODEL = "gemini-3.8-flash"
+ADMIN_TOKEN_SHA256 = "d15e6756bef7eb3214bd4ef24d6790433d045fbe36bd2a152031a84a0442852a"

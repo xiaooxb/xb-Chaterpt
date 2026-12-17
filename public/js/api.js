@@ -28,4 +28,5 @@ async function post(path, payload) {
 }
 
 export const generate = ({ message, module, tool }) => post('/api/ai/chat', { message, module, tool });
-export const generateDesign = ({ message, tool, ratio }) => post('/api/ai/design', { message, module: 'creative', tool, ratio });
+export const generateImage = ({ message, tool }) => post('/api/ai/design', { message, module: 'creative', tool });
+export const adminLogin = (token) => post('/api/auth/admin', { token });

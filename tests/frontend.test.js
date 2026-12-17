@@ -9,22 +9,30 @@ globalThis.setInterval = () => 0;
 const handlers = {};
 const fetchCalls = [];
 const designBodies = [];
+const adminBodies = [];
+let designMode = 'on';
+let admValue = '';
 let inputValue = '';
 let codeValue = '';
 const appEl = { innerHTML: '' };
 globalThis.document = {
   documentElement: { style: { setProperty() {} } },
   body: { className: '' },
-  getElementById: (id) => (id === 'app' ? appEl : id === 'in' ? { value: inputValue } : id === 'cd' ? { value: codeValue } : null),
+  getElementById: (id) => (id === 'app' ? appEl : id === 'in' ? { value: inputValue } : id === 'cd' ? { value: codeValue } : id === 'adm' ? { value: admValue } : null),
   addEventListener: (type, fn) => { handlers[type] = fn; }
 };
 globalThis.fetch = async (url, opts) => {
   fetchCalls.push(String(url));
   if (String(url) === '/api/health') return new Response(JSON.stringify({ status: 'online', ai: { mode: 'demo', providers: [] } }), { status: 200 });
+  if (String(url) === '/api/auth/admin') {
+    const b = JSON.parse(opts.body);
+    adminBodies.push(b);
+    return b.token === 'TEST-OK' ? new Response(JSON.stringify({ ok: true }), { status: 200 }) : new Response(JSON.stringify({ error: 'Token tidak valid.' }), { status: 401 });
+  }
   if (String(url) === '/api/ai/design') {
     designBodies.push(JSON.parse(opts.body));
-    const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 1080"><rect width="1080" height="1080" fill="#f90"/><text x="540" y="540">Es "Jeruk" <\'x\'></text></svg>';
-    return new Response(JSON.stringify({ mode: 'live', provider: 'gemini', model: 'm', ratio: designBodies.at(-1).ratio, reply: 'Desain berhasil dibuat.', svg }), { status: 200 });
+    if (designMode === 'off') return new Response(JSON.stringify({ mode: 'demo', reason: 'not_configured', image: null }), { status: 200 });
+    return new Response(JSON.stringify({ mode: 'live', provider: 'workers-ai', model: 'flux-1-schnell', image: 'data:image/jpeg;base64,/9j/4AAQ', prompt: 'An orange poster "Es Jeruk"', enhanced: true }), { status: 200 });
   }
   return new Response(JSON.stringify({ mode: 'demo', reason: 'not_configured', provider: 'demo', model: 'demo', reply: '[MODE DEMO] <b>x</b>' }), { status: 200 });
 };
@@ -104,41 +112,101 @@ test('tema & bentuk tombol tersimpan lokal; lock kembali ke welcome', () => {
   tap('lock'); assert.equal(S.page, 'welcome'); assert.equal(S.unlocked, false);
 });
 
-test('tombol Buat Gambar & pilihan ukuran hanya di Creative Studio', () => {
+const { render } = await import('../public/js/render.js');
+const EMOJI = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{2190}-\u{21FF}\u{25B6}\u{2139}\u{23E9}-\u{23FF}]/u;
+
+test('tidak ada emoji di tampilan mana pun; ikon vektor (svg) dipakai', () => {
+  S.unlocked = true;
+  const pages = [['welcome'], ['about'], ['access'], ['admin'], ['codes'], ['codeview'], ['dashboard'], ['settings'], ['module', 'general'], ['module', 'code'], ['module', 'roblox'], ['module', 'creative']];
+  for (const [page, mod] of pages) {
+    S.page = page; S.mod = mod || null; S.tool = null; S.info = null; S.chk = [true, true, true];
+    render();
+    assert.doesNotMatch(appEl.innerHTML, EMOJI, `emoji ditemukan di halaman ${page} ${mod || ''}`);
+    if (page !== 'about') assert.match(appEl.innerHTML, /<svg/, `halaman ${page}`);
+  }
+  S.page = 'module'; S.mod = 'roblox'; S.tool = 'Script'; S.info = 'Script'; render();
+  assert.doesNotMatch(appEl.innerHTML, EMOJI);
+  S.info = null; S.chk = [false, false, false]; S.unlocked = false;
+});
+
+test('Creative Studio: hanya tombol Buat Gambar (tanpa Generate/Copy biasa)', () => {
   S.unlocked = true; S.page = 'dashboard'; S.hist = [];
   tap('mod', 'general');
+  assert.match(appEl.innerHTML, /data-a="gen"/);
+  assert.match(appEl.innerHTML, /data-a="copy"/);
   assert.doesNotMatch(appEl.innerHTML, /data-a="genimg"/);
   tap('home'); tap('mod', 'creative');
   assert.match(appEl.innerHTML, /data-a="genimg"/);
-  assert.equal((appEl.innerHTML.match(/data-a="ratio"/g) || []).length, 3);
+  assert.doesNotMatch(appEl.innerHTML, /data-a="gen"/);
+  assert.doesNotMatch(appEl.innerHTML, /data-a="copy"/);
+  assert.doesNotMatch(appEl.innerHTML, /data-a="ratio"/);
+  assert.match(appEl.innerHTML, /data-a="paste"/);
+  assert.match(appEl.innerHTML, /data-a="clear"/);
 });
 
 test('Buat Gambar: input kosong tidak memanggil backend', async () => {
   const before = designBodies.length;
   inputValue = ' '; tap('genimg'); await tick();
   assert.equal(designBodies.length, before);
-  assert.match(appEl.innerHTML, /Tulis deskripsi desain dulu/);
+  assert.match(appEl.innerHTML, /Tulis deskripsi gambar dulu/);
 });
 
-test('Buat Gambar: kirim ratio terpilih, tampilkan <img> data URI aman + tombol unduh', async () => {
-  tap('ratio', 'square');
+test('Buat Gambar: tampilkan <img> hasil, prompt (di-escape) dan tombol unduh', async () => {
+  tap('tool', 'Poster');
   inputValue = 'Poster es jeruk segar pak Aldis';
   tap('genimg'); await tick();
-  assert.equal(designBodies.at(-1).ratio, 'square');
   assert.equal(designBodies.at(-1).message, 'Poster es jeruk segar pak Aldis');
-  assert.match(appEl.innerHTML, /<img class="poster"[^>]*src="data:image\/svg\+xml;charset=utf-8,%3Csvg/);
-  assert.doesNotMatch(appEl.innerHTML, /src="[^"]*"[^>]*"[^>]*<svg/);   // svg mentah tidak bocor ke HTML
-  assert.match(appEl.innerHTML, /data-a="dlsvg"/);
-  assert.match(appEl.innerHTML, /data-a="dlpng"/);
-  assert.match(appEl.innerHTML, /aspect-ratio:2160\/2160/);
+  assert.equal(designBodies.at(-1).tool, 'Poster');
+  assert.equal(designBodies.at(-1).module, 'creative');
+  assert.ok(!('ratio' in designBodies.at(-1)));
+  assert.match(appEl.innerHTML, /<img class="poster"[^>]*src="data:image\/jpeg;base64,\/9j\/4AAQ"/);
+  assert.match(appEl.innerHTML, /data-a="dlimg"/);
+  assert.match(appEl.innerHTML, /Prompt yang dipakai \(diterjemahkan AI\)/);
+  assert.match(appEl.innerHTML, /&quot;Es Jeruk&quot;/);
+  assert.match(appEl.innerHTML, /Provider: workers-ai · flux-1-schnell/);
 });
 
-test('pindah modul membersihkan pratinjau; SVG rusak memunculkan pesan', async () => {
+test('pindah modul membersihkan gambar; gambar rusak memunculkan pesan', () => {
   tap('home'); tap('mod', 'creative');
-  assert.equal(S.svg, null);
-  S.svg = '<svg/>'; S.svgRatio = 'portrait'; render_();
+  assert.equal(S.img, null);
+  S.img = 'data:image/jpeg;base64,/9j/4AAQ'; tap('settings'); tap('back');
+  assert.match(appEl.innerHTML, /class="poster"/);
   handlers.error({ target: { classList: { contains: (c) => c === 'poster' } } });
-  assert.equal(S.svg, null);
-  assert.match(appEl.innerHTML, /SVG dari AI rusak/);
+  assert.equal(S.img, null);
+  assert.match(appEl.innerHTML, /Gambar tidak bisa ditampilkan/);
 });
-function render_() { tap('settings'); tap('back'); }
+
+test('Buat Gambar: pembuat gambar belum aktif → pesan jelas, tanpa gambar', async () => {
+  designMode = 'off';
+  inputValue = 'logo kopi'; tap('genimg'); await tick();
+  assert.equal(S.img, null);
+  assert.match(appEl.innerHTML, /Pembuat gambar belum aktif/);
+  designMode = 'on';
+});
+
+test('login admin: token salah ditolak, token benar masuk dengan badge ADMIN, kunci menghapusnya', async () => {
+  S.unlocked = false; S.admin = false; S.page = 'access'; S.hist = [];
+  tap('admin');
+  assert.equal(S.page, 'admin');
+  assert.match(appEl.innerHTML, /id="adm"/);
+  assert.match(appEl.innerHTML, /type="password"/);
+
+  admValue = ''; tap('adminlogin'); await tick();
+  assert.match(appEl.innerHTML, /Masukkan token admin/);
+  assert.equal(adminBodies.length, 0);
+
+  admValue = 'SALAH'; tap('adminlogin'); await tick();
+  assert.equal(S.unlocked, false);
+  assert.match(appEl.innerHTML, /Token tidak valid/);
+
+  admValue = 'TEST-OK'; tap('adminlogin'); await tick();
+  assert.equal(S.unlocked, true);
+  assert.equal(S.admin, true);
+  assert.equal(S.page, 'dashboard');
+  assert.match(appEl.innerHTML, /ADMIN/);
+  assert.deepEqual(adminBodies.map((b) => b.token), ['SALAH', 'TEST-OK']);
+
+  tap('lock');
+  assert.equal(S.admin, false);
+  assert.doesNotMatch(appEl.innerHTML, /badge/);
+});

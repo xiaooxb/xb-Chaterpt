@@ -27,7 +27,7 @@ export function loadCodes() {
 export const S = {
   page: 'welcome', hist: [], mod: null, tool: null, info: null,
   inp: '', out: '', msg: '', ok: false, busy: false,
-  ratio: 'portrait', svg: null, svgRatio: 'portrait',
+  img: null, imgPrompt: '', imgEnhanced: false, admin: false,
   theme: sg('xb.theme', 'Cyan'), bg: sg('xb.bg', '#07090f'), shape: sg('xb.shape', 'round'),
   codes: loadCodes(), chk: [false, false, false], at: [0, 0, 0], copied: false, unlocked: false,
   status: { state: 'checking', providers: [] }

@@ -1,8 +1,8 @@
 import { S, GAP, ss } from './state.js';
-import { IDEAS, tpl, RATIO_DIMS } from './config.js';
+import { IDEAS, tpl } from './config.js';
 import { render } from './render.js';
-import { health, generate, generateDesign } from './api.js';
-import { downloadSvg, downloadPng } from './download.js';
+import { health, generate, generateImage, adminLogin } from './api.js';
+import { downloadImage } from './download.js';
 
 const readInput = () => (document.getElementById('in') || { value: S.inp }).value;
 
@@ -13,6 +13,12 @@ function note(msg, ok = false) { S.msg = msg; S.ok = ok; }
 function demoNote(data) {
   S.status.state = 'demo';
   note('Mode demo: ini BUKAN jawaban AI. ' + (data.reason === 'providers_failed' ? 'Provider AI gagal merespons' + (data.errors && data.errors.length ? ' (' + data.errors.join(', ') + ')' : '') + '.' : 'API key belum dikonfigurasi.'));
+}
+
+function imageNote(data) {
+  S.status.state = 'demo';
+  if (data.reason === 'providers_failed') note('Pembuat gambar gagal merespons' + (data.errors && data.errors.length ? ' (' + data.errors.join(', ') + ')' : '') + '.');
+  else note('Pembuat gambar belum aktif di server (binding Workers AI belum dipasang).');
 }
 
 function copyText(text, onDone) {
@@ -41,8 +47,18 @@ document.addEventListener('click', (e) => {
   }
   else if (a === 'home') go('dashboard');
   else if (a === 'settings') go('settings');
-  else if (a === 'lock') { S.unlocked = false; S.hist = []; S.page = 'welcome'; render(); }
-  else if (a === 'mod') go('module', { mod: k, tool: null, inp: '', out: '', info: null, svg: null });
+  else if (a === 'lock') { S.unlocked = false; S.admin = false; S.hist = []; S.page = 'welcome'; render(); }
+  else if (a === 'admin') go('admin');
+  else if (a === 'adminlogin') {
+    const token = ((document.getElementById('adm') || {}).value || '').trim();
+    if (!token) { note('Masukkan token admin.'); render(); return; }
+    note(''); S.busy = 'adm'; render();
+    adminLogin(token)
+      .then(() => { S.unlocked = true; S.admin = true; S.hist = []; S.page = 'dashboard'; note(''); })
+      .catch((err) => { note(err.name === 'AbortError' ? 'Permintaan timeout.' : (err.message || 'Koneksi backend gagal.')); })
+      .finally(() => { S.busy = false; render(); });
+  }
+  else if (a === 'mod') go('module', { mod: k, tool: null, inp: '', out: '', info: null, img: null, imgPrompt: '' });
   else if (a === 'info') { S.inp = readInput(); S.info = k; render(); }
   else if (a === 'closeinfo') { S.info = null; render(); }
   else if (a === 'idea') { const L = IDEAS[S.tool] || []; S.inp = tpl(S.tool, +k < 0 ? '[tulis idemu di sini]' : L[+k]); S.out = ''; note(''); render(); }
@@ -65,31 +81,26 @@ document.addEventListener('click', (e) => {
       .catch((err) => { S.out = ''; note(err.name === 'AbortError' ? 'Permintaan timeout.' : (err.message || 'Koneksi backend gagal.')); })
       .finally(() => { S.busy = false; render(); });
   }
-  else if (a === 'ratio') { S.inp = readInput(); S.ratio = k; render(); }
   else if (a === 'genimg') {
     S.inp = readInput();
-    if (!S.inp.trim()) { note('Tulis deskripsi desain dulu.'); render(); return; }
+    if (!S.inp.trim()) { note('Tulis deskripsi gambar dulu.'); render(); return; }
     note(''); S.busy = 'img'; render();
-    generateDesign({ message: S.inp, tool: S.tool, ratio: S.ratio })
+    generateImage({ message: S.inp, tool: S.tool })
       .then((data) => {
-        S.out = '';
-        if (data.svg) {
-          S.svg = data.svg; S.svgRatio = data.ratio || S.ratio; S.status.state = 'live';
+        if (data.image && /^data:image\/(jpeg|png|webp);base64,/.test(data.image)) {
+          S.img = data.image; S.imgPrompt = data.prompt || ''; S.imgEnhanced = !!data.enhanced; S.status.state = 'live';
           note(`Provider: ${data.provider} · ${data.model}`, true);
-        } else if (data.mode === 'demo') {
-          S.svg = null; demoNote(data);
         } else {
-          S.svg = null; note('AI tidak menghasilkan gambar yang valid. Coba lagi atau ubah deskripsinya.');
+          S.img = null; imageNote(data);
         }
       })
       .catch((err) => { note(err.name === 'AbortError' ? 'Permintaan timeout.' : (err.message || 'Koneksi backend gagal.')); })
       .finally(() => { S.busy = false; render(); });
   }
-  else if (a === 'dlsvg') { if (S.svg) downloadSvg(S.svg, `${(S.tool || 'desain').toLowerCase().replace(/\s+/g, '-')}.svg`); }
-  else if (a === 'dlpng') {
-    if (S.svg) {
-      const [w, h] = RATIO_DIMS[S.svgRatio] || RATIO_DIMS.portrait;
-      downloadPng(S.svg, w, h, `${(S.tool || 'desain').toLowerCase().replace(/\s+/g, '-')}.png`).catch((err) => { note(err.message || 'PNG gagal dibuat.'); render(); });
+  else if (a === 'dlimg') {
+    if (S.img) {
+      try { downloadImage(S.img, (S.tool || 'gambar').toLowerCase().replace(/\s+/g, '-')); }
+      catch (err) { note(err.message || 'Unduhan gagal.'); render(); }
     }
   }
   else if (a === 'copy') copyText(S.out || S.inp, () => {});
@@ -98,7 +109,7 @@ document.addEventListener('click', (e) => {
     if (navigator.clipboard && navigator.clipboard.readText) navigator.clipboard.readText().then((x) => { S.inp += x; note(''); render(); }, () => { note('Izin clipboard ditolak. Tempel manual (tahan lama di kolom teks).'); render(); });
     else { note('Peramban tidak mendukung Paste otomatis. Tempel manual.'); render(); }
   }
-  else if (a === 'clear') { S.inp = ''; S.out = ''; S.svg = null; note(''); render(); }
+  else if (a === 'clear') { S.inp = ''; S.out = ''; S.img = null; S.imgPrompt = ''; note(''); render(); }
   else if (a === 'theme') { S.theme = k; ss('xb.theme', k); render(); }
   else if (a === 'bg') { S.bg = k; ss('xb.bg', k); render(); }
   else if (a === 'shape') { S.shape = k; ss('xb.shape', k); render(); }
@@ -114,7 +125,7 @@ document.addEventListener('change', (e) => {
 // Jika SVG dari AI tidak bisa dimuat sebagai gambar, beri tahu pengguna.
 document.addEventListener('error', (e) => {
   const t = e.target;
-  if (t && t.classList && t.classList.contains('poster')) { S.svg = null; note('Gambar tidak bisa ditampilkan (SVG dari AI rusak). Coba buat ulang.'); render(); }
+  if (t && t.classList && t.classList.contains('poster')) { S.img = null; note('Gambar tidak bisa ditampilkan. Coba buat ulang.'); render(); }
 }, true);
 
 document.addEventListener('input', (e) => { if (e.target.id === 'in') S.inp = e.target.value; });
