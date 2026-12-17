@@ -5,7 +5,7 @@ export const SETTINGS = {
   maxMessageLength: 10000,
   maxBodyBytes: 64 * 1024,
   temperature: 0.7,
-  timeoutMs: 25000,
+  timeoutMs: 45000,
   retryDelayMs: 700,
   rateLimit: { max: 20, windowMs: 60000 }
 };

@@ -10,7 +10,7 @@ export async function health() {
 
 export async function generate({ message, module, tool }) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 35000);
+  const timer = setTimeout(() => controller.abort(), 100000);
   try {
     const res = await fetch('/api/ai/chat', {
       method: 'POST',
