@@ -17,7 +17,23 @@ export function isKnownProvider(name) {
   return Object.prototype.hasOwnProperty.call(PROVIDERS, name);
 }
 
-export async function generate(prompt, env, requested) {
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Satu percobaan ke satu provider, dengan timeout sendiri.
+async function attempt(name, cfg, model, prompt, env) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), SETTINGS.timeoutMs);
+  try {
+    return await HANDLERS[name]({
+      prompt, model, temperature: SETTINGS.temperature, apiKey: env[cfg.envKey], signal: controller.signal
+    });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// `echo` = teks yang ditampilkan di balasan demo (pesan asli pengguna, bukan prompt internal).
+export async function generate(prompt, env, requested, echo = prompt) {
   const active = configuredProviders(env);
   const queue = requested && active.includes(requested)
     ? [requested, ...active.filter((n) => n !== requested)]
@@ -28,12 +44,16 @@ export async function generate(prompt, env, requested) {
   for (const name of queue) {
     const cfg = PROVIDERS[name];
     const model = env?.[cfg.modelEnv] || cfg.defaultModel;
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), SETTINGS.timeoutMs);
     try {
-      const reply = await HANDLERS[name]({
-        prompt, model, temperature: SETTINGS.temperature, apiKey: env[cfg.envKey], signal: controller.signal
-      });
+      let reply;
+      try {
+        reply = await attempt(name, cfg, model, prompt, env);
+      } catch (err) {
+        // 503 = server provider sedang sibuk (biasanya sementara): coba sekali lagi.
+        if (err?.message !== "HTTP 503") throw err;
+        await sleep(SETTINGS.retryDelayMs);
+        reply = await attempt(name, cfg, model, prompt, env);
+      }
       return { mode: "live", provider: name, model, reply };
     } catch (err) {
       // Detail error hanya di log server, tidak dikirim ke pengguna.
@@ -46,11 +66,9 @@ export async function generate(prompt, env, requested) {
         : msg === "empty response" ? "respons kosong"
         : "error jaringan";
       errors.push(`${name}: ${label}`);
-    } finally {
-      clearTimeout(timer);
     }
   }
 
   const reason = queue.length ? "providers_failed" : "not_configured";
-  return { mode: "demo", provider: "demo", model: "demo", reason, failed, errors, reply: demoReply(prompt, reason) };
+  return { mode: "demo", provider: "demo", model: "demo", reason, failed, errors, reply: demoReply(echo, reason) };
 }

@@ -40,7 +40,7 @@ async function handleAI(request, env, cors) {
   }
 
   const tool = cleanLabel(body?.tool);
-  const result = await generate(buildPrompt(message, moduleName, tool), env, requested);
+  const result = await generate(buildPrompt(message, moduleName, tool), env, requested, message);
   return json({ project: PROJECT, version: VERSION, module: moduleName, ...result }, 200, cors);
 }
 

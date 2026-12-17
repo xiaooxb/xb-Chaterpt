@@ -106,3 +106,30 @@ test('endpoint tak dikenal 404; non-API diteruskan ke aset', async () => {
   assert.equal((await worker.fetch(new Request('https://app.test/api/nope'), env)).status, 404);
   assert.equal(await (await worker.fetch(new Request('https://app.test/'), env)).text(), 'static');
 });
+
+test('HTTP 503: dicoba ulang sekali, lalu sukses', async () => {
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls++;
+    if (calls === 1) return new Response('busy', { status: 503 });
+    return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'ok' }] } }] }), { status: 200 });
+  };
+  const data = await (await worker.fetch(post({ message: 'halo' }), { ASSETS: assets, GEMINI_API_KEY: 'k' })).json();
+  assert.equal(calls, 2);
+  assert.equal(data.mode, 'live');
+});
+
+test('HTTP 503 terus-menerus: berhenti setelah 2 percobaan, label error muncul', async () => {
+  let calls = 0;
+  globalThis.fetch = async () => { calls++; return new Response('busy', { status: 503 }); };
+  const data = await (await worker.fetch(post({ message: 'halo' }), { ASSETS: assets, GEMINI_API_KEY: 'k' })).json();
+  assert.equal(calls, 2);
+  assert.deepEqual(data.errors, ['gemini: HTTP 503']);
+});
+
+test('balasan demo menampilkan pesan asli, bukan prompt internal', async () => {
+  const res = await worker.fetch(post({ message: 'pesan asli saya', module: 'general', tool: 'Translation' }), { ASSETS: assets });
+  const data = await res.json();
+  assert.match(data.reply, /pesan asli saya/);
+  assert.doesNotMatch(data.reply, /asisten AI untuk modul/);
+});

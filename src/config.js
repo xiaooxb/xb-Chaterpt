@@ -6,6 +6,7 @@ export const SETTINGS = {
   maxBodyBytes: 64 * 1024,
   temperature: 0.7,
   timeoutMs: 25000,
+  retryDelayMs: 700,
   rateLimit: { max: 20, windowMs: 60000 }
 };
 
