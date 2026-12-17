@@ -1,28 +1,19 @@
-// src/providers/gemini.js
-export async function runGemini({ prompt, model, temperature, apiKey }) {
-  const response = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+export async function run({ prompt, model, temperature, apiKey, signal }) {
+  const res = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
     {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-goog-api-key": apiKey,
-      },
+      signal,
+      headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
       body: JSON.stringify({
         contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: { temperature },
-      }),
+        generationConfig: { temperature }
+      })
     }
   );
-
-  if (!response.ok) {
-    const detail = await response.text();
-    throw new Error(`Gemini error (${response.status}): ${detail}`);
-  }
-
-  const data = await response.json();
-  return (
-    data?.candidates?.[0]?.content?.parts?.[0]?.text ??
-    "Tidak ada respons dari Gemini."
-  );
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const data = await res.json();
+  const text = (data?.candidates?.[0]?.content?.parts || []).map((p) => p?.text || "").join("");
+  if (!text) throw new Error("empty response");
+  return text;
 }
