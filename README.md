@@ -61,6 +61,7 @@ Jangan pakai `wrangler pages deploy`. Proyek ini memakai mode Worker (`wrangler.
 | `GEMINI_API_KEY`, `GROQ_API_KEY`, `OPENROUTER_API_KEY` | Kunci provider (rahasia, jangan di-commit) |
 | `GEMINI_MODEL`, `GROQ_MODEL`, `OPENROUTER_MODEL` | Opsional, ganti model tanpa ubah kode |
 | `ALLOWED_ORIGINS` | Opsional, origin lain yang boleh memanggil API |
+| `OWNER_CODE` | Opsional, **Secret**: kode tetap 6 digit milik pemilik, diketik di kotak ACCESS CODE tanpa perlu GET THE CODE. Isi lewat dashboard Cloudflare, jangan di repo |
 | `ADMIN_TOKEN_SHA256` | Hash SHA-256 (hex) token login admin. Isi di `wrangler.toml`; token aslinya tidak disimpan di repo |
 
 ## API

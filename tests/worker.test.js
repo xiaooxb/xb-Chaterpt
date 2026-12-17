@@ -263,3 +263,15 @@ test('admin: batas 5 percobaan per menit per IP; origin asing ditolak', async ()
   assert.deepEqual(statuses, [401, 401, 401, 401, 401, 429]);
   assert.equal((await worker.fetch(adminReq({ token: TOKEN }, { origin: 'https://evil.test' }), env)).status, 403);
 });
+
+test('admin: kode tetap OWNER_CODE (Secret) berfungsi sendiri maupun bersama hash', async () => {
+  const onlyOwner = { ASSETS: assets, OWNER_CODE: '246810' };
+  assert.equal((await worker.fetch(adminReq({ token: '246810' }), onlyOwner)).status, 200);
+  assert.equal((await worker.fetch(adminReq({ token: '000000' }), onlyOwner)).status, 401);
+  assert.equal((await worker.fetch(adminReq({ token: '' }), onlyOwner)).status, 401);
+  const both = { ASSETS: assets, OWNER_CODE: ' 246810 ', ADMIN_TOKEN_SHA256: await sha256Hex(TOKEN) };
+  assert.equal((await worker.fetch(adminReq({ token: '246810' }), both)).status, 200);
+  assert.equal((await worker.fetch(adminReq({ token: TOKEN }), both)).status, 200);
+  assert.equal((await worker.fetch(adminReq({ token: '246811' }), both)).status, 401);
+  assert.equal((await worker.fetch(adminReq({ token: '246810' }), { ASSETS: assets })).status, 503);
+});

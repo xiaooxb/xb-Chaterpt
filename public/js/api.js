@@ -20,7 +20,7 @@ async function post(path, payload) {
     });
     let data = {};
     try { data = await res.json(); } catch (e) {}
-    if (!res.ok) throw new Error(data.error || `Permintaan gagal (${res.status})`);
+    if (!res.ok) throw Object.assign(new Error(data.error || `Permintaan gagal (${res.status})`), { status: res.status });
     return data;
   } finally {
     clearTimeout(timer);

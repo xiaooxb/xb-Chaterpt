@@ -27,7 +27,7 @@ globalThis.fetch = async (url, opts) => {
   if (String(url) === '/api/auth/admin') {
     const b = JSON.parse(opts.body);
     adminBodies.push(b);
-    return b.token === 'TEST-OK' ? new Response(JSON.stringify({ ok: true }), { status: 200 }) : new Response(JSON.stringify({ error: 'Token tidak valid.' }), { status: 401 });
+    return (b.token === 'TEST-OK' || b.token === '246810') ? new Response(JSON.stringify({ ok: true }), { status: 200 }) : new Response(JSON.stringify({ error: 'Token tidak valid.' }), { status: 401 });
   }
   if (String(url) === '/api/ai/design') {
     designBodies.push(JSON.parse(opts.body));
@@ -58,7 +58,7 @@ test('ada 6 kode berbeda, 6 digit', () => {
 
 test('navigasi tidak mengirim request AI', async () => {
   tap('play'); assert.match(appEl.innerHTML, /ACCESS CODE/);
-  codeValue = '000000'; tap('login'); assert.match(appEl.innerHTML, /Kode tidak valid/);
+  codeValue = '000000'; tap('login'); await tick(); assert.match(appEl.innerHTML, /Kode tidak valid/);
   codeValue = '12'; tap('login'); assert.match(appEl.innerHTML, /6 digit/);
   tap('getcode'); assert.match(appEl.innerHTML, /GET THE CODE/);
   tap('back');
@@ -191,9 +191,10 @@ test('login admin: token salah ditolak, token benar masuk dengan badge ADMIN, ku
   assert.match(appEl.innerHTML, /id="adm"/);
   assert.match(appEl.innerHTML, /type="password"/);
 
+  const base = adminBodies.length;
   admValue = ''; tap('adminlogin'); await tick();
   assert.match(appEl.innerHTML, /Masukkan token admin/);
-  assert.equal(adminBodies.length, 0);
+  assert.equal(adminBodies.length, base);
 
   admValue = 'SALAH'; tap('adminlogin'); await tick();
   assert.equal(S.unlocked, false);
@@ -204,9 +205,30 @@ test('login admin: token salah ditolak, token benar masuk dengan badge ADMIN, ku
   assert.equal(S.admin, true);
   assert.equal(S.page, 'dashboard');
   assert.match(appEl.innerHTML, /ADMIN/);
-  assert.deepEqual(adminBodies.map((b) => b.token), ['SALAH', 'TEST-OK']);
+  assert.deepEqual(adminBodies.slice(base).map((b) => b.token), ['SALAH', 'TEST-OK']);
 
   tap('lock');
   assert.equal(S.admin, false);
   assert.doesNotMatch(appEl.innerHTML, /badge/);
+});
+
+test('kotak ACCESS CODE biasa: kode tetap pemilik diperiksa ke server, kode demo tidak', async () => {
+  S.unlocked = false; S.admin = false; S.page = 'access'; S.hist = [];
+  const before = adminBodies.length;
+  codeValue = S.codes[0]; tap('login');
+  assert.equal(S.unlocked, true);
+  assert.equal(S.admin, false);                       // kode demo: tanpa panggilan server
+  assert.equal(adminBodies.length, before);
+
+  S.unlocked = false; S.page = 'access'; S.hist = [];
+  codeValue = '246810'; tap('login'); await tick();
+  assert.equal(adminBodies.at(-1).token, '246810');
+  assert.equal(S.unlocked, true);
+  assert.equal(S.admin, true);
+  assert.match(appEl.innerHTML, /ADMIN/);
+
+  tap('lock');
+  codeValue = '135790'; tap('play'); tap('login'); await tick();
+  assert.equal(S.unlocked, false);
+  assert.match(appEl.innerHTML, /Kode tidak valid/);
 });

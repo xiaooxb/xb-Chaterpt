@@ -35,15 +35,20 @@ async function handleAdmin(request, env, cors) {
   if (!rl.ok) return json({ error: "Terlalu banyak percobaan. Coba lagi sebentar." }, 429, { ...cors, "Retry-After": String(rl.retryAfter) });
   if (Number(request.headers.get("Content-Length") || 0) > 2048) return json({ error: "Permintaan terlalu besar." }, 413, cors);
 
+  // Dua cara masuk: token panjang (hanya hash-nya di repo) dan/atau kode tetap OWNER_CODE (Secret Cloudflare).
   const expected = String(env?.ADMIN_TOKEN_SHA256 || "").trim().toLowerCase();
-  if (!/^[0-9a-f]{64}$/.test(expected)) return json({ error: "Login admin belum dikonfigurasi di server." }, 503, cors);
+  const hasHash = /^[0-9a-f]{64}$/.test(expected);
+  const owner = String(env?.OWNER_CODE || "").trim();
+  if (!hasHash && !owner) return json({ error: "Login admin belum dikonfigurasi di server." }, 503, cors);
 
   let body;
   try { body = await request.json(); } catch { return json({ error: "Body harus JSON yang valid." }, 400, cors); }
   const token = typeof body?.token === "string" ? body.token.trim() : "";
   if (!token || token.length > 200) return json({ error: "Token tidak valid." }, 401, cors);
 
-  const ok = timingSafeEqualStr(await sha256Hex(token), expected);
+  const byHash = hasHash && timingSafeEqualStr(await sha256Hex(token), expected);
+  const byOwner = owner !== "" && timingSafeEqualStr(token, owner);
+  const ok = byHash || byOwner;
   return ok ? json({ ok: true }, 200, cors) : json({ error: "Token tidak valid." }, 401, cors);
 }
 

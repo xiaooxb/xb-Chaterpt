@@ -40,10 +40,14 @@ document.addEventListener('click', (e) => {
   else if (a === 'toaccess') { S.hist = ['welcome']; S.page = 'access'; render(); }
   else if (a === 'login') {
     const v = (document.getElementById('cd') || {}).value || '';
-    if (!/^\d{6}$/.test(v)) note('Masukkan 6 digit angka.');
-    else if (S.codes.includes(v)) { S.unlocked = true; S.hist = []; S.page = 'dashboard'; note(''); }
-    else note('Kode tidak valid.');
-    render();
+    if (!/^\d{6}$/.test(v)) { note('Masukkan 6 digit angka.'); render(); return; }
+    if (S.codes.includes(v)) { S.unlocked = true; S.hist = []; S.page = 'dashboard'; note(''); render(); return; }
+    // Bukan salah satu kode demo: coba sebagai kode tetap pemilik (diperiksa di server).
+    note(''); S.busy = 'login'; render();
+    adminLogin(v)
+      .then(() => { S.unlocked = true; S.admin = true; S.hist = []; S.page = 'dashboard'; note(''); })
+      .catch((err) => { note(err.status === 429 || err.name === 'AbortError' ? (err.message || 'Permintaan timeout.') : 'Kode tidak valid.'); })
+      .finally(() => { S.busy = false; render(); });
   }
   else if (a === 'home') go('dashboard');
   else if (a === 'settings') go('settings');
