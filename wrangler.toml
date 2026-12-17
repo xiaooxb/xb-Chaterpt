@@ -1,4 +1,3 @@
-
 name = "xb-chaterpt"
 main = "src/index.js"
 compatibility_date = "2026-12-16"
