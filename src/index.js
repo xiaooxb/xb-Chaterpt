@@ -1,258 +1,74 @@
-const VERSION = "1.2.0";
+import { VERSION, PROJECT, SETTINGS, MODULES } from "./config.js";
+import { json, cleanLabel } from "./utils.js";
+import { isOriginAllowed, corsHeaders, rateLimit } from "./middleware/security.js";
+import { generate, configuredProviders, isKnownProvider } from "./providers/index.js";
 
-const AI_CONFIG = {
-  project: "XB.CHATERPT",
-  version: VERSION,
-  defaultProvider: "gemini",
-  providers: {
-    gemini: {
-      enabled: true,
-      priority: 1,
-      model: "gemini-2.5-flash",
-      envKey: "GEMINI_API_KEY"
-    },
-    groq: {
-      enabled: true,
-      priority: 2,
-      model: "llama-3.3-70b-versatile",
-      envKey: "GROQ_API_KEY"
-    },
-    openrouter: {
-      enabled: true,
-      priority: 3,
-      model: "openrouter/free",
-      envKey: "OPENROUTER_API_KEY"
-    },
-    demo: {
-      enabled: true,
-      priority: 99
-    }
-  },
-  settings: {
-    maxMessageLength: 10000,
-    temperature: 0.7
-  }
-};
-
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type, Authorization"
-};
-
-function json(data, status = 200) {
-  return new Response(JSON.stringify(data), {
-    status,
-    headers: {
-      ...corsHeaders,
-      "Content-Type": "application/json"
-    }
-  });
+function buildPrompt(message, moduleName, tool) {
+  if (moduleName === "general" && (!tool || tool === "Ask Anything")) return message;
+  const toolPart = tool ? ` (alat: ${tool})` : "";
+  return `Kamu adalah asisten AI untuk modul ${moduleName}${toolPart}. Bantu permintaan berikut secara jelas dan terstruktur:\n\n${message}`;
 }
 
-async function callGemini({ message, model, temperature, apiKey }) {
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
-  const res = await fetch(url, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "x-goog-api-key": apiKey
-    },
-    body: JSON.stringify({
-      contents: [{ parts: [{ text: message }] }],
-      generationConfig: { temperature }
-    })
-  });
+async function handleAI(request, env, cors) {
+  if (!isOriginAllowed(request, env)) return json({ error: "Origin tidak diizinkan." }, 403);
 
-  if (!res.ok) {
-    const errText = await res.text();
-    throw new Error(`Gemini error (${res.status}): ${errText}`);
-  }
+  const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+  const rl = rateLimit(ip, SETTINGS.rateLimit);
+  if (!rl.ok) return json({ error: "Terlalu banyak permintaan. Coba lagi sebentar." }, 429, { ...cors, "Retry-After": String(rl.retryAfter) });
 
-  const data = await res.json();
-  const reply = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-  if (!reply) throw new Error("Gemini returned empty response");
-  return reply;
-}
+  const declared = Number(request.headers.get("Content-Length") || 0);
+  if (declared > SETTINGS.maxBodyBytes) return json({ error: "Permintaan terlalu besar." }, 413, cors);
 
-async function callGroq({ message, model, temperature, apiKey }) {
-  const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${apiKey}`
-    },
-    body: JSON.stringify({
-      model,
-      messages: [{ role: "user", content: message }],
-      temperature
-    })
-  });
-
-  if (!res.ok) {
-    const errText = await res.text();
-    throw new Error(`Groq error (${res.status}): ${errText}`);
-  }
-
-  const data = await res.json();
-  const reply = data?.choices?.[0]?.message?.content;
-  if (!reply) throw new Error("Groq returned empty response");
-  return reply;
-}
-
-async function callOpenRouter({ message, model, temperature, apiKey }) {
-  const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${apiKey}`
-    },
-    body: JSON.stringify({
-      model,
-      messages: [{ role: "user", content: message }],
-      temperature
-    })
-  });
-
-  if (!res.ok) {
-    const errText = await res.text();
-    throw new Error(`OpenRouter error (${res.status}): ${errText}`);
-  }
-
-  const data = await res.json();
-  const reply = data?.choices?.[0]?.message?.content;
-  if (!reply) throw new Error("OpenRouter returned empty response");
-  return reply;
-}
-
-async function callDemo({ message, providerErrors }) {
-  const detail = providerErrors.length
-    ? ` (${providerErrors.join(" | ")})`
-    : " (API key belum terbaca di env)";
-  return `[Demo mode] Pesan diterima: "${message}".${detail}`;
-}
-
-const PROVIDERS = {
-  gemini: callGemini,
-  groq: callGroq,
-  openrouter: callOpenRouter,
-  demo: callDemo
-};
-
-async function generateAI(message, env, requestedProvider) {
-  const activeNames = Object.entries(AI_CONFIG.providers)
-    .filter(([, cfg]) => cfg.enabled)
-    .sort((a, b) => a[1].priority - b[1].priority)
-    .map(([name]) => name);
-
-  const preferred =
-    requestedProvider && AI_CONFIG.providers[requestedProvider]
-      ? requestedProvider
-      : AI_CONFIG.defaultProvider;
-
-  const queue = [
-    ...(activeNames.includes(preferred) ? [preferred] : []),
-    ...activeNames.filter((name) => name !== preferred)
-  ];
-
-  const providerErrors = [];
-
-  for (const name of queue) {
-    const cfg = AI_CONFIG.providers[name];
-    const handler = PROVIDERS[name];
-    if (!cfg || !handler) continue;
-
-    if (name === "demo") {
-      const reply = await callDemo({ message, providerErrors });
-      return { provider: "demo", model: "demo", reply };
-    }
-
-    const apiKey = cfg.envKey ? env?.[cfg.envKey] : null;
-    if (cfg.envKey && !apiKey) {
-      providerErrors.push(`${name}: ${cfg.envKey} kosong`);
-      continue;
-    }
-
-    try {
-      const reply = await handler({
-        message,
-        model: cfg.model,
-        temperature: AI_CONFIG.settings.temperature,
-        apiKey
-      });
-      return { provider: name, model: cfg.model, reply };
-    } catch (err) {
-      providerErrors.push(`${name}: ${err?.message || "gagal"}`);
-    }
-  }
-
-  throw new Error(providerErrors.join(" | ") || "No available AI provider configured");
-}
-
-async function handleAIRequest(request, env, pathname) {
   let body;
   try {
     body = await request.json();
   } catch {
-    return json({ error: "Invalid JSON body" }, 400);
+    return json({ error: "Body harus JSON yang valid." }, 400, cors);
   }
 
-  const rawInput = (body?.message ?? body?.input ?? body?.prompt ?? "").trim();
-  const provider = body?.provider?.trim();
-  const moduleName = body?.module || pathname.replace("/api/ai/", "") || "chat";
-  const toolName = body?.tool ? ` (${body.tool})` : "";
+  const message = typeof body?.message === "string" ? body.message.trim() : "";
+  if (!message) return json({ error: "Pesan wajib diisi." }, 400, cors);
+  if (message.length > SETTINGS.maxMessageLength) return json({ error: "Pesan terlalu panjang." }, 413, cors);
 
-  if (!rawInput) {
-    return json({ error: "Message/input is required" }, 400);
+  const moduleName = body?.module === undefined ? "general" : body.module;
+  if (!MODULES.includes(moduleName)) return json({ error: "Modul tidak dikenal." }, 400, cors);
+
+  let requested;
+  if (body?.provider !== undefined) {
+    if (typeof body.provider !== "string" || !isKnownProvider(body.provider)) return json({ error: "Provider tidak dikenal." }, 400, cors);
+    requested = body.provider;
   }
 
-  if (rawInput.length > AI_CONFIG.settings.maxMessageLength) {
-    return json({ error: "Input is too long" }, 413);
-  }
-
-  const prompt =
-    moduleName === "chat"
-      ? rawInput
-      : `Kamu adalah asisten AI untuk modul ${moduleName}${toolName}. Bantu permintaan berikut secara jelas dan terstruktur:\n\n${rawInput}`;
-
-  try {
-    const result = await generateAI(prompt, env, provider);
-    return json({
-      project: AI_CONFIG.project,
-      version: VERSION,
-      module: moduleName,
-      ...result
-    });
-  } catch (err) {
-    return json({ error: err?.message || "Failed to generate AI response" }, 500);
-  }
+  const tool = cleanLabel(body?.tool);
+  const result = await generate(buildPrompt(message, moduleName, tool), env, requested);
+  return json({ project: PROJECT, version: VERSION, module: moduleName, ...result }, 200, cors);
 }
 
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    const cors = corsHeaders(request, env);
 
-    if (request.method === "OPTIONS") {
-      return new Response(null, { headers: corsHeaders });
+    if (request.method === "OPTIONS" && url.pathname.startsWith("/api/")) {
+      if (!isOriginAllowed(request, env)) return new Response(null, { status: 403 });
+      return new Response(null, { status: 204, headers: cors });
     }
 
     if (url.pathname === "/api/health" && request.method === "GET") {
+      const providers = configuredProviders(env);
       return json({
         status: "online",
-        project: AI_CONFIG.project,
+        project: PROJECT,
         version: VERSION,
-        backend: "Cloudflare Workers",
-        ai: "provider_engine_ready"
-      });
+        ai: { mode: providers.length ? "live" : "demo", providers }
+      }, 200, cors);
     }
 
-    if (url.pathname.startsWith("/api/ai/") && request.method === "POST") {
-      return handleAIRequest(request, env, url.pathname);
+    if (/^\/api\/ai\/(chat|code|design)$/.test(url.pathname) && request.method === "POST") {
+      return handleAI(request, env, cors);
     }
 
-    if (url.pathname.startsWith("/api/")) {
-      return json({ error: "API endpoint not found" }, 404);
-    }
+    if (url.pathname.startsWith("/api/")) return json({ error: "Endpoint tidak ditemukan." }, 404, cors);
 
     return env.ASSETS.fetch(request);
   }
