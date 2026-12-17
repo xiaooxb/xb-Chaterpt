@@ -1,0 +1,13 @@
+# Salin ke .dev.vars untuk development lokal (jangan di-commit).
+# Untuk produksi: wrangler secret put GEMINI_API_KEY (dst.)
+GEMINI_API_KEY=
+GROQ_API_KEY=
+OPENROUTER_API_KEY=
+
+# Opsional: ganti model tanpa mengubah kode
+# GEMINI_MODEL=gemini-2.5-flash
+# GROQ_MODEL=llama-3.3-70b-versatile
+# OPENROUTER_MODEL=openrouter/free
+
+# Opsional: origin lain yang boleh memanggil API
+# ALLOWED_ORIGINS=https://contoh.com
