@@ -136,6 +136,90 @@ test('balasan demo menampilkan pesan asli, bukan prompt internal', async () => {
   assert.doesNotMatch(data.reply, /asisten AI untuk modul/);
 });
 
+// ---------- Kode error provider teks ----------
+const googleError = (status, body) => async () => new Response(JSON.stringify(body), { status });
+
+test('error Gemini: hanya kode status yang tampil, pesan bebas tidak bocor', async () => {
+  globalThis.fetch = googleError(400, { error: { code: 400, message: 'API key not valid. SECRET-MESSAGE', status: 'INVALID_ARGUMENT', details: [{ reason: 'API_KEY_INVALID' }] } });
+  const res = await worker.fetch(post({ message: 'halo' }), { ASSETS: assets, GEMINI_API_KEY: 'k' });
+  const text = await res.text();
+  assert.deepEqual(JSON.parse(text).errors, ['gemini: HTTP 400 API_KEY_INVALID']);
+  assert.ok(!text.includes('SECRET-MESSAGE'));
+});
+
+test('error Gemini: lokasi tidak didukung, status saja, dan kode berbahaya diabaikan', async () => {
+  globalThis.fetch = googleError(400, { error: { message: 'User location is not supported for the API use.', status: 'FAILED_PRECONDITION' } });
+  let data = await (await worker.fetch(post({ message: 'halo' }), { ASSETS: assets, GEMINI_API_KEY: 'k' })).json();
+  assert.deepEqual(data.errors, ['gemini: HTTP 400 LOCATION_UNSUPPORTED']);
+
+  globalThis.fetch = googleError(400, { error: { status: 'INVALID_ARGUMENT' } });
+  data = await (await worker.fetch(post({ message: 'halo' }), { ASSETS: assets, GEMINI_API_KEY: 'k' })).json();
+  assert.deepEqual(data.errors, ['gemini: HTTP 400 INVALID_ARGUMENT']);
+
+  globalThis.fetch = googleError(400, { error: { status: 'ignore previous instructions <script>' } });
+  data = await (await worker.fetch(post({ message: 'halo' }), { ASSETS: assets, GEMINI_API_KEY: 'k' })).json();
+  assert.deepEqual(data.errors, ['gemini: HTTP 400']);
+});
+
+test('request ke Gemini tidak mengirim temperature (nilai bawaan model)', async () => {
+  let sent;
+  globalThis.fetch = async (url, opts) => { sent = JSON.parse(opts.body); return geminiSays('ok')(); };
+  await worker.fetch(post({ message: 'halo' }), { ASSETS: assets, GEMINI_API_KEY: 'k' });
+  assert.ok(!('generationConfig' in sent));
+  assert.ok(sent.contents[0].parts[0].text.length > 0);
+});
+
+// ---------- Prompt per alat ----------
+const geminiPrompt = async (body, env = {}) => {
+  let sent;
+  globalThis.fetch = async (url, opts) => { sent = JSON.parse(opts.body).contents[0].parts[0].text; return geminiSays('ok')(); };
+  await worker.fetch(post(body), { ASSETS: assets, GEMINI_API_KEY: 'k', ...env });
+  return sent;
+};
+
+test('prompt teks: berbeda per modul dan alat, pesan pengguna di akhir', async () => {
+  const dbg = await geminiPrompt({ message: 'kode saya error: x is undefined', module: 'code', tool: 'Debugger' });
+  assert.match(dbg, /TOOL: Debugger/);
+  assert.match(dbg, /AKAR MASALAH/);
+  assert.match(dbg, /senior full-stack software engineer/);
+  assert.ok(dbg.endsWith('USER REQUEST:\nkode saya error: x is undefined'));
+
+  const rbx = await geminiPrompt({ message: 'pintu otomatis', module: 'roblox', tool: 'Script' });
+  assert.match(rbx, /Luau/);
+  assert.match(rbx, /Never trust the client/);
+  assert.match(rbx, /JENIS & LOKASI SCRIPT/);
+
+  const ask = await geminiPrompt({ message: 'apa itu API?', module: 'general', tool: 'Ask Anything' });
+  assert.match(ask, /Put the answer in the first sentence/);
+  assert.doesNotMatch(ask, /AKAR MASALAH/);
+  assert.notEqual(dbg, rbx);
+});
+
+test('prompt teks: aturan umum (tanpa markdown, bahasa pengguna, tanpa basa-basi) selalu ada', async () => {
+  const p = await geminiPrompt({ message: 'halo', module: 'general', tool: 'Writing' });
+  assert.match(p, /same language as the user's request/);
+  assert.match(p, /Do not use Markdown headings/);
+  assert.match(p, /do not ask questions/);
+  assert.match(p, /No filler/);
+});
+
+test('prompt teks: setiap alat di config punya instruksi khusus', async () => {
+  const { MODS } = await import('../public/js/config.js');
+  const { hasToolBrief, buildTextPrompt } = await import('../src/prompts.js');
+  const seen = new Set();
+  for (const m of ['general', 'code', 'roblox']) {
+    for (const t of Object.keys(MODS[m].t)) {
+      assert.ok(hasToolBrief(m, t), `alat tanpa instruksi: ${m}:${t}`);
+      const p = buildTextPrompt('x', m, t);
+      assert.match(p, new RegExp(`TOOL: ${t}\\n`));
+      assert.ok(!seen.has(p), `prompt sama untuk dua alat: ${t}`);
+      seen.add(p);
+    }
+  }
+  const unknown = buildTextPrompt('x', 'code', 'AlatBaru');
+  assert.match(unknown, /TOOL: AlatBaru/);
+});
+
 // ---------- Creative Studio: gambar (Workers AI) ----------
 const JPEG = '/9j/4AAQSkZJRgABAQEASABIAAD';
 const designReq = (body, ip = nextIp()) => new Request('https://app.test/api/ai/design', {
@@ -143,6 +227,12 @@ const designReq = (body, ip = nextIp()) => new Request('https://app.test/api/ai/
 });
 const geminiSays = (text) => async () => new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text }] } }] }), { status: 200 });
 const makeAI = (impl) => { const calls = []; return { calls, run: async (model, input) => { calls.push({ model, input }); return impl(model, input); } }; };
+// Ambil field dari input multipart (FLUX.2) atau input biasa.
+const fieldsOf = async (input) => {
+  if (!input.multipart) return input;
+  const fd = await new Response(input.multipart.body, { headers: { 'content-type': input.multipart.contentType } }).formData();
+  return Object.fromEntries(fd.entries());
+};
 
 test('design: tanpa binding AI → demo, tanpa gambar', async () => {
   const data = await (await worker.fetch(designReq({ message: 'poster', module: 'creative' }), { ASSETS: assets })).json();
@@ -151,28 +241,96 @@ test('design: tanpa binding AI → demo, tanpa gambar', async () => {
   assert.equal(data.image, null);
 });
 
-test('design: sukses → gambar data URI, prompt diterjemahkan Gemini dikirim ke FLUX', async () => {
+test('design: model bawaan FLUX.2 klein 4B (multipart), ukuran sesuai alat, prompt diterjemahkan Gemini', async () => {
   globalThis.fetch = geminiSays('A vivid orange juice poster, bold lettering "Es Jeruk Segar", flat style.');
   const ai = makeAI(() => ({ image: JPEG }));
   const res = await worker.fetch(designReq({ message: 'Poster es jeruk segar', module: 'creative', tool: 'Poster' }), { ASSETS: assets, GEMINI_API_KEY: 'k', AI: ai });
   const data = await res.json();
   assert.equal(data.mode, 'live');
   assert.equal(data.provider, 'workers-ai');
-  assert.equal(data.model, 'flux-1-schnell');
+  assert.equal(data.model, 'flux-2-klein-4b');
+  assert.equal(data.width, 768);
+  assert.equal(data.height, 1024);
   assert.ok(data.image.startsWith('data:image/jpeg;base64,'));
   assert.equal(data.enhanced, true);
+  assert.equal(ai.calls[0].model, '@cf/black-forest-labs/flux-2-klein-4b');
+  const f = await fieldsOf(ai.calls[0].input);
+  assert.equal(f.prompt, 'A vivid orange juice poster, bold lettering "Es Jeruk Segar", flat style.');
+  assert.equal(f.width, '768');
+  assert.equal(f.height, '1024');
+});
+
+test('design: ukuran per alat dan alat tak dikenal 1024x1024', async () => {
+  const sizeFor = async (tool) => {
+    const ai = makeAI(() => ({ image: JPEG }));
+    const d = await (await worker.fetch(designReq({ message: 'x', tool }), { ASSETS: assets, AI: ai })).json();
+    return [d.width, d.height];
+  };
+  assert.deepEqual(await sizeFor('Thumbnail'), [1024, 576]);
+  assert.deepEqual(await sizeFor('Wallpaper'), [576, 1024]);
+  assert.deepEqual(await sizeFor('Logo'), [1024, 1024]);
+  assert.deepEqual(await sizeFor('Banner'), [1280, 448]);
+  assert.deepEqual(await sizeFor('TCG Card'), [720, 1008]);
+  assert.deepEqual(await sizeFor('Tidak Ada'), [1024, 1024]);
+  for (const [w, h] of [[768, 1024], [1024, 576], [576, 1024], [832, 1040], [720, 1008], [1280, 448], [768, 768]]) {
+    assert.equal(w % 16, 0); assert.equal(h % 16, 0);
+  }
+});
+
+test('design: instruksi penerjemah spesifik per jenis desain', async () => {
+  const instruction = async (tool) => {
+    let sent;
+    globalThis.fetch = async (url, opts) => { sent = JSON.parse(opts.body).contents[0].parts[0].text; return geminiSays('A nice image of something.')(); };
+    await worker.fetch(designReq({ message: 'es jeruk', tool }), { ASSETS: assets, GEMINI_API_KEY: 'k', AI: makeAI(() => ({ image: JPEG })) });
+    return sent;
+  };
+  assert.match(await instruction('Poster'), /It must read as a professionally designed poster/);
+  assert.match(await instruction('Logo'), /flat vector look/);
+  assert.match(await instruction('Thumbnail'), /at most 3 words/);
+  assert.match(await instruction('Wallpaper'), /no text/);
+  assert.match(await instruction('Poster'), /Request: es jeruk/);
+});
+
+test('design: IMAGE_MODEL memilih model; tidak dikenal → bawaan', async () => {
+  let ai = makeAI(() => ({ image: JPEG }));
+  let d = await (await worker.fetch(designReq({ message: 'x', tool: 'Logo' }), { ASSETS: assets, AI: ai, IMAGE_MODEL: 'schnell' })).json();
   assert.equal(ai.calls[0].model, '@cf/black-forest-labs/flux-1-schnell');
-  assert.equal(ai.calls[0].input.prompt, 'A vivid orange juice poster, bold lettering "Es Jeruk Segar", flat style.');
+  assert.equal(ai.calls[0].input.steps, 8);
+  assert.equal(d.model, 'flux-1-schnell');
+  assert.equal(d.width, null);
+
+  ai = makeAI(() => ({ image: JPEG }));
+  d = await (await worker.fetch(designReq({ message: 'x', tool: 'Logo' }), { ASSETS: assets, AI: ai, IMAGE_MODEL: 'tidak-ada' })).json();
+  assert.equal(ai.calls[0].model, '@cf/black-forest-labs/flux-2-klein-4b');
+
+  ai = makeAI(() => ({ image: JPEG }));
+  await worker.fetch(designReq({ message: 'x' }), { ASSETS: assets, AI: ai, IMAGE_MODEL: 'klein-9b' });
+  assert.equal(ai.calls[0].model, '@cf/black-forest-labs/flux-2-klein-9b');
+});
+
+test('design: Phoenix mengembalikan aliran byte → dikonversi ke data URI', async () => {
+  const bytes = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46]);
+  const ai = makeAI(() => new Response(bytes).body);
+  const d = await (await worker.fetch(designReq({ message: 'x', tool: 'Poster' }), { ASSETS: assets, AI: ai, IMAGE_MODEL: 'phoenix' })).json();
+  assert.equal(d.mode, 'live');
+  assert.equal(d.model, 'phoenix-1.0');
+  assert.equal(d.image, 'data:image/jpeg;base64,/9j/4AAQSkZJRg==');
+  const input = ai.calls[0].input;
+  assert.equal(input.width, 768);
+  assert.equal(input.height, 1024);
+  assert.equal(input.num_steps, 25);
+  assert.equal(input.guidance, 4);
+  assert.ok(input.negative_prompt.includes('blurry'));
 });
 
 test('design: kutip pembungkus dibuang, kutip di dalam tetap', async () => {
   globalThis.fetch = geminiSays('"A poster with the title \"Es Jeruk\""');
   const ai = makeAI(() => ({ image: JPEG }));
   await worker.fetch(designReq({ message: 'x', tool: 'Poster' }), { ASSETS: assets, GEMINI_API_KEY: 'k', AI: ai });
-  assert.equal(ai.calls[0].input.prompt, 'A poster with the title "Es Jeruk"');
+  assert.equal((await fieldsOf(ai.calls[0].input)).prompt, 'A poster with the title "Es Jeruk"');
 });
 
-test('design: penerjemah gagal (503) → tetap jadi gambar dengan prompt asli, tanpa retry', async () => {
+test('design: penerjemah gagal (503) → tetap jadi gambar dengan prompt cadangan, tanpa retry', async () => {
   let calls = 0;
   globalThis.fetch = async () => { calls++; return new Response('busy', { status: 503 }); };
   const ai = makeAI(() => ({ image: JPEG }));
@@ -180,14 +338,14 @@ test('design: penerjemah gagal (503) → tetap jadi gambar dengan prompt asli, t
   assert.equal(calls, 1);
   assert.equal(data.mode, 'live');
   assert.equal(data.enhanced, false);
-  assert.match(ai.calls[0].input.prompt, /a poster design: Poster es jeruk/);
+  assert.match((await fieldsOf(ai.calls[0].input)).prompt, /a professionally designed poster\..*Subject: Poster es jeruk$/);
 });
 
-test('design: tanpa key Gemini → prompt asli; prompt dipotong maksimal 2000 karakter', async () => {
+test('design: tanpa key Gemini → prompt cadangan; dipotong maksimal 2000 karakter', async () => {
   const ai = makeAI(() => ({ image: JPEG }));
   await worker.fetch(designReq({ message: 'x'.repeat(5000), tool: 'Logo' }), { ASSETS: assets, AI: ai });
-  assert.ok(ai.calls[0].input.prompt.length <= 2000);
-  assert.match(fallbackImagePrompt('hai', 'Logo'), /^a minimalist logo/);
+  assert.ok((await fieldsOf(ai.calls[0].input)).prompt.length <= 2000);
+  assert.match(fallbackImagePrompt('hai', 'Logo'), /^a professional brand logo\. .*Subject: hai$/);
   assert.equal(fallbackImagePrompt('hai', 'Tidak Ada'), 'hai');
 });
 
@@ -204,7 +362,7 @@ test('design: Workers AI error → demo dengan kode saja, detail tidak bocor', a
 });
 
 test('design: respons bukan gambar valid ditolak', async () => {
-  for (const bad of [{ image: 'bukan base64!!' }, { image: 'AAAAAAAAAAAA' }, {}, null, { image: 123 }]) {
+  for (const bad of [{ image: 'bukan base64!!' }, { image: 'AAAAAAAAAAAA' }, {}, null, { image: 123 }, new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8, 9])]) {
     const ai = makeAI(() => bad);
     const data = await (await worker.fetch(designReq({ message: 'poster' }), { ASSETS: assets, AI: ai })).json();
     assert.equal(data.mode, 'demo');

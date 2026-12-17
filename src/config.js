@@ -20,10 +20,18 @@ export const PROVIDERS = {
 export const MODULES = ["general", "code", "roblox", "creative"];
 
 // Pembuat gambar: Cloudflare Workers AI (binding `AI`, tanpa API key).
+// Model dipilih lewat env IMAGE_MODEL. Perkiraan biaya per gambar 1024x1024 (dari halaman harga Cloudflare):
+//   klein-4b ~104 neuron (~95 gambar/hari gratis) | schnell ~77 | klein-9b ~1364 (~7/hari) | phoenix ~2400 (~4/hari)
+// Kuota gratis: 10.000 neuron/hari.
 export const IMAGE = {
-  model: "@cf/black-forest-labs/flux-1-schnell",
-  modelLabel: "flux-1-schnell",
-  steps: 4,
+  defaultModel: "klein-4b",
+  models: {
+    "klein-4b": { id: "@cf/black-forest-labs/flux-2-klein-4b", label: "flux-2-klein-4b", kind: "flux2" },
+    "klein-9b": { id: "@cf/black-forest-labs/flux-2-klein-9b", label: "flux-2-klein-9b", kind: "flux2" },
+    phoenix: { id: "@cf/leonardo/phoenix-1.0", label: "phoenix-1.0", kind: "leonardo", steps: 25, guidance: 4 },
+    schnell: { id: "@cf/black-forest-labs/flux-1-schnell", label: "flux-1-schnell", kind: "schnell", steps: 8 }
+  },
+  negativePrompt: "blurry, low quality, deformed, extra fingers, distorted or misspelled text, watermark, signature, cropped",
   timeoutMs: 40000,
   promptMaxChars: 2000,
   enhancerTimeoutMs: 12000,

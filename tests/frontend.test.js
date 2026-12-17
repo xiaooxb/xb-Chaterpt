@@ -32,7 +32,7 @@ globalThis.fetch = async (url, opts) => {
   if (String(url) === '/api/ai/design') {
     designBodies.push(JSON.parse(opts.body));
     if (designMode === 'off') return new Response(JSON.stringify({ mode: 'demo', reason: 'not_configured', image: null }), { status: 200 });
-    return new Response(JSON.stringify({ mode: 'live', provider: 'workers-ai', model: 'flux-1-schnell', image: 'data:image/jpeg;base64,/9j/4AAQ', prompt: 'An orange poster "Es Jeruk"', enhanced: true }), { status: 200 });
+    return new Response(JSON.stringify({ mode: 'live', provider: 'workers-ai', model: 'flux-2-klein-4b', width: 768, height: 1024, image: 'data:image/jpeg;base64,/9j/4AAQ', prompt: 'An orange poster "Es Jeruk"', enhanced: true }), { status: 200 });
   }
   return new Response(JSON.stringify({ mode: 'demo', reason: 'not_configured', provider: 'demo', model: 'demo', reply: '[MODE DEMO] <b>x</b>' }), { status: 200 });
 };
@@ -163,7 +163,8 @@ test('Buat Gambar: tampilkan <img> hasil, prompt (di-escape) dan tombol unduh', 
   assert.match(appEl.innerHTML, /data-a="dlimg"/);
   assert.match(appEl.innerHTML, /Prompt yang dipakai \(diterjemahkan AI\)/);
   assert.match(appEl.innerHTML, /&quot;Es Jeruk&quot;/);
-  assert.match(appEl.innerHTML, /Provider: workers-ai · flux-1-schnell/);
+  assert.match(appEl.innerHTML, /Provider: workers-ai · flux-2-klein-4b · 768×1024/);
+  assert.match(appEl.innerHTML, /aspect-ratio:768\/1024/);
 });
 
 test('pindah modul membersihkan gambar; gambar rusak memunculkan pesan', () => {
@@ -231,4 +232,16 @@ test('kotak ACCESS CODE biasa: kode tetap pemilik diperiksa ke server, kode demo
   codeValue = '135790'; tap('play'); tap('login'); await tick();
   assert.equal(S.unlocked, false);
   assert.match(appEl.innerHTML, /Kode tidak valid/);
+});
+
+test('petunjuk isian (placeholder) berbeda per alat dan di-escape', () => {
+  S.unlocked = true; S.page = 'dashboard'; S.hist = [];
+  tap('mod', 'code'); tap('tool', 'Debugger');
+  assert.match(appEl.innerHTML, /placeholder="Tempel kode dan pesan error lengkap/);
+  tap('tool', 'API');
+  assert.match(appEl.innerHTML, /placeholder="Fungsi API, data yang dikelola/);
+  tap('home'); tap('mod', 'creative'); tap('tool', 'Poster');
+  assert.match(appEl.innerHTML, /placeholder="Contoh: poster promo es jeruk berjudul &quot;Es Jeruk Segar Pak Aldis&quot;/);
+  tap('tool', 'Logo');
+  assert.match(appEl.innerHTML, /placeholder="Nama brand, bidang usaha/);
 });

@@ -92,8 +92,8 @@ document.addEventListener('click', (e) => {
     generateImage({ message: S.inp, tool: S.tool })
       .then((data) => {
         if (data.image && /^data:image\/(jpeg|png|webp);base64,/.test(data.image)) {
-          S.img = data.image; S.imgPrompt = data.prompt || ''; S.imgEnhanced = !!data.enhanced; S.status.state = 'live';
-          note(`Provider: ${data.provider} · ${data.model}`, true);
+          S.img = data.image; S.imgW = data.width || null; S.imgH = data.height || null; S.imgPrompt = data.prompt || ''; S.imgEnhanced = !!data.enhanced; S.status.state = 'live';
+          note(`Provider: ${data.provider} · ${data.model}${data.width ? ` · ${data.width}×${data.height}` : ''}`, true);
         } else {
           S.img = null; imageNote(data);
         }

@@ -1,14 +1,9 @@
 import { VERSION, PROJECT, SETTINGS, MODULES, IMAGE, ADMIN } from "./config.js";
+import { buildTextPrompt } from "./prompts.js";
 import { imageAvailable, buildImagePrompt, generateImage } from "./images.js";
 import { json, cleanLabel, sha256Hex, timingSafeEqualStr } from "./utils.js";
 import { isOriginAllowed, corsHeaders, rateLimit } from "./middleware/security.js";
 import { generate, configuredProviders, isKnownProvider } from "./providers/index.js";
-
-function buildPrompt(message, moduleName, tool) {
-  if (moduleName === "general" && (!tool || tool === "Ask Anything")) return message;
-  const toolPart = tool ? ` (alat: ${tool})` : "";
-  return `Kamu adalah asisten AI untuk modul ${moduleName}${toolPart}. Bantu permintaan berikut secara jelas dan terstruktur:\n\n${message}`;
-}
 
 async function handleImage(env, cors, { message, tool, moduleName, ip }) {
   const base = { project: PROJECT, version: VERSION, module: moduleName };
@@ -20,12 +15,12 @@ async function handleImage(env, cors, { message, tool, moduleName, ip }) {
   if (!rl.ok) return json({ error: "Terlalu banyak permintaan gambar. Coba lagi sebentar." }, 429, { ...cors, "Retry-After": String(rl.retryAfter) });
 
   const { prompt, enhanced } = await buildImagePrompt(message, tool, env);
-  const img = await generateImage(prompt, env);
+  const img = await generateImage(prompt, env, { tool });
   if (!img.ok) {
     return json({ ...base, mode: "demo", provider: "demo", reason: "providers_failed", failed: ["workers-ai"],
       errors: [`workers-ai: ${img.label}`], image: null, reply: "Pembuat gambar gagal merespons." }, 200, cors);
   }
-  return json({ ...base, mode: "live", provider: "workers-ai", model: IMAGE.modelLabel, image: img.image, prompt, enhanced, reply: "Gambar berhasil dibuat." }, 200, cors);
+  return json({ ...base, mode: "live", provider: "workers-ai", model: img.model, width: img.width, height: img.height, image: img.image, prompt, enhanced, reply: "Gambar berhasil dibuat." }, 200, cors);
 }
 
 async function handleAdmin(request, env, cors) {
@@ -86,7 +81,7 @@ async function handleAI(request, env, cors, kind) {
 
   if (kind === "design") return handleImage(env, cors, { message, tool, moduleName, ip });
 
-  const result = await generate(buildPrompt(message, moduleName, tool), env, requested, message);
+  const result = await generate(buildTextPrompt(message, moduleName, tool), env, requested, message);
   return json({ project: PROJECT, version: VERSION, module: moduleName, ...result }, 200, cors);
 }
 

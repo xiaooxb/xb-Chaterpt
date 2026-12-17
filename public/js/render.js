@@ -1,4 +1,4 @@
-import { MODS, THEMES, BGS, DESC, IDEAS } from './config.js';
+import { MODS, THEMES, BGS, DESC, IDEAS, HINTS } from './config.js';
 import { S } from './state.js';
 import { esc, lum } from './utils.js';
 import { icon } from './icons.js';
@@ -27,8 +27,8 @@ function modulePage(m){
  const buttons=creative
   ?`<button class="btn solid" data-a="genimg" ${S.busy?'disabled':''}>${S.busy==='img'?icon('loader','spin')+' Membuat gambar...':icon('image')+' Buat Gambar'}</button>${btn('paste','Paste','clipboard-paste')}${btn('clear','Clear','eraser','ghost')}`
   :`<button class="btn solid" data-a="gen" ${S.busy?'disabled':''}>${S.busy==='txt'?icon('loader','spin')+' Generating...':icon('zap')+' Generate'}</button>${btn('paste','Paste','clipboard-paste')}${btn('copy','Copy','copy')}${btn('clear','Clear','eraser','ghost')}`;
- const placeholder=creative?'Deskripsikan gambar yang ingin dibuat (bahasa Indonesia boleh)…':'Tulis permintaan Anda…';
- const preview=creative&&S.img?`<div class="preview"><img class="poster" alt="Hasil gambar" src="${esc(S.img)}"><div class="row">${btn('dlimg','Unduh Gambar','download')}</div>${S.imgPrompt?`<details class="tag"><summary>Prompt yang dipakai${S.imgEnhanced?' (diterjemahkan AI)':''}</summary><p>${esc(S.imgPrompt)}</p></details>`:''}</div>`:'';
+ const placeholder=esc(HINTS[S.tool]||(creative?'Deskripsikan gambar yang ingin dibuat (bahasa Indonesia boleh)…':'Tulis permintaan Anda…'));
+ const preview=creative&&S.img?`<div class="preview"><img class="poster" alt="Hasil gambar" ${S.imgW?`style="aspect-ratio:${S.imgW}/${S.imgH}" `:''}src="${esc(S.img)}"><div class="row">${btn('dlimg','Unduh Gambar','download')}</div>${S.imgPrompt?`<details class="tag"><summary>Prompt yang dipakai${S.imgEnhanced?' (diterjemahkan AI)':''}</summary><p>${esc(S.imgPrompt)}</p></details>`:''}</div>`:'';
  return `<h2>${icon(m.i)} ${m.n}</h2><div class="tiles">${tiles}</div>${modal}
   <div class="panel"><b>${icon(m.t[S.tool])} ${S.tool}</b>${ideas}<textarea id="in" placeholder="${placeholder}">${esc(S.inp)}</textarea><div class="row">${buttons}</div><p class="${S.ok?'ok':'err'}">${esc(S.msg)}</p>${preview}${!creative&&S.out?`<div class="out">${esc(S.out)}</div>`:''}</div>`;
 }

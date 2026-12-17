@@ -64,7 +64,7 @@ export async function generate(prompt, env, requested, echo = prompt, opts = {})
       failed.push(name);
       // Hanya label aman (kode HTTP / timeout), bukan isi error dari provider.
       const msg = String(err?.message || "");
-      const label = /^HTTP \d{3}$/.test(msg) ? msg
+      const label = /^HTTP \d{3}$/.test(msg) ? (err.code ? `${msg} ${err.code}` : msg)
         : err?.name === "AbortError" ? "timeout"
         : msg === "empty response" ? "respons kosong"
         : "error jaringan";

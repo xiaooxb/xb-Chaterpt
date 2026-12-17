@@ -13,3 +13,46 @@ export const IDEAS={'Script':['animasi rumput tertiup angin','pintu otomatis saa
 export const tpl=(t,i)=>'Bantu saya membuat '+i+' di Roblox Studio menggunakan Luau (alat: '+t+').\n\nSertakan:\n1. Kode lengkap siap pakai\n2. Jenis script (Script/LocalScript/ModuleScript) dan letak penempatannya\n3. Hierarki objek yang dibutuhkan\n4. Langkah pemasangan\n5. Catatan keamanan (validasi di server) bila relevan\n\nGaya: kode rapi dengan komentar. Hanya untuk game saya sendiri.';
 
 
+
+// Petunjuk isian per alat (placeholder), supaya pengguna tahu apa yang perlu ditulis.
+export const HINTS={
+ 'Ask Anything':'Tulis pertanyaanmu…',
+ 'Research':'Topik yang ingin diteliti, mis. dampak AI pada pekerjaan kreatif…',
+ 'Writing':'Jenis tulisan, tujuan, nada, dan panjangnya. Tempel draf kalau mau diperbaiki…',
+ 'Translation':'Tempel teks lalu sebutkan bahasa tujuan (mis. ke Inggris)…',
+ 'Summarizer':'Tempel teks yang ingin diringkas…',
+ 'Educational':'Topik dan tingkatmu, mis. Jelaskan pecahan untuk kelas 5 SD…',
+ 'Problem Solver':'Tulis soal lengkap dengan angkanya…',
+ 'Brainstorming':'Topik atau masalah, mis. ide konten TikTok untuk usaha kopi…',
+ 'Project Planner':'Tujuan proyek, tenggat, dan jumlah orang yang terlibat…',
+ 'Prompt Generator':'Tujuanmu dan AI yang dipakai, mis. prompt untuk meringkas notulen rapat…',
+ 'Ideas':'Bidangnya, mis. ide bisnis kecil untuk pelajar…',
+ 'Knowledge':'Konsep yang ingin dipahami, mis. cara kerja blockchain…',
+ 'Website':'Jenis website, bagian halaman, gaya desain, dan warna…',
+ 'Component':'Komponen apa, framework yang dipakai, dan perilakunya…',
+ 'API':'Fungsi API, data yang dikelola, dan stack (mis. Express + PostgreSQL)…',
+ 'Database':'Aplikasinya dan data yang disimpan, mis. toko online…',
+ 'Debugger':'Tempel kode dan pesan error lengkap…',
+ 'Explainer':'Tempel kode yang ingin dijelaskan…',
+ 'Optimizer':'Tempel kode dan tujuan optimasi (kecepatan, kerapian, keamanan)…',
+ 'Structure':'Jenis proyek dan stack, mis. aplikasi chat React + Node…',
+ 'Script':'Apa yang harus dilakukan skrip, mis. pintu terbuka saat pemain mendekat…',
+ 'RemoteEvent':'Fitur yang butuh komunikasi client-server, mis. membeli item…',
+ 'Inventory':'Jenis item, batas slot, dan apakah datanya perlu disimpan…',
+ 'Shop GUI':'Item yang dijual, mata uang, dan gaya tampilan…',
+ 'Map Concept':'Tema map, jenis game, dan ukuran…',
+ 'Test Plan':'Fitur game yang diuji dan perangkat targetnya…',
+ 'Anti-Cheat':'Fitur yang mau diamankan, mis. sistem uang atau damage…',
+ 'Lighting':'Suasana yang diinginkan, mis. kota cyberpunk malam hari…',
+ 'Script Debugger':'Tempel skrip Luau dan pesan error dari jendela Output…',
+ 'Game Systems':'Sistem yang dibuat, mis. quest harian dengan hadiah…',
+ 'GUI Generator':'GUI yang dibuat, mis. menu utama dengan tombol Play dan Settings…',
+ 'Poster':'Contoh: poster promo es jeruk berjudul "Es Jeruk Segar Pak Aldis", warna oranye cerah, ada gelas es dan irisan jeruk',
+ 'Logo':'Nama brand, bidang usaha, gaya (minimalis/modern), dan warna…',
+ 'Thumbnail':'Topik video, objek atau ekspresi utama, dan teks pendek di thumbnail…',
+ 'Social Post':'Tujuan postingan, judul singkat, dan suasana warnanya…',
+ 'TCG Card':'Nama karakter, elemen atau tema, dan suasana kartu…',
+ 'Wallpaper':'Pemandangan atau tema, suasana, dan warna dominan…',
+ 'Banner':'Judul banner, produk atau acara, dan warna brand…',
+ 'Profile Pic':'Gaya (anime, realistis, maskot), ciri tokoh, dan warna latar…'
+};
